@@ -8,6 +8,26 @@ All notable changes to **Nassila** are documented here.
 
 - **License changed from MIT to MITNC-1.1 (`LicenseRef-MITNC-1.1`).** Nassila is now source-available under the MIT + No Capture License: MIT-style terms for everyone except Excluded Parties (AI labs that restrict public research or VIP-gate frontier models). Copies obtained under MIT keep their MIT rights.
 
+## [3.0.3] — 2026-12-26 · Zero-Setup Local AI & In-App Updates
+
+App version **3.0.3**. Makes local AI effortless for non-technical researchers with a Nassila-managed `llama.cpp` runtime (Dual-Process Split for Sanad 7B + EmbeddingGemma), adds Ed25519-signed in-app Windows updates for NSIS/MSI installs, and renders release notes in clean formatted Markdown inside **About Nassila**.
+
+### Added
+
+- **Managed Local AI Runtime (`src-tauri/src/ai_runtime.rs`, `ManagedAiPanel.tsx`):**
+  - One-click resumable downloads into `~/.nassila/ai-runtime/` for pinned `llama.cpp` (`b13723` Vulkan GPU / CPU), bilingual **Sanad 7B (`DKL-5.6G`)**, and **EmbeddingGemma (`Q8_0`)** with live progress and cancel support.
+  - **Dual-Process Split:** Runs EmbeddingGemma on CPU (~380 MB RAM, 0 MB VRAM) while Sanad 7B runs on your GPU (`~5.6 GB VRAM`) on auto-assigned ephemeral loopback ports — preventing port collisions and 8 GB GPU VRAM exhaustion.
+  - **Crash-Safe Lifecycle:** Assigns managed child processes to a Windows Job Object (`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`) and stops them cleanly on exit so zero orphan `llama-server.exe` processes remain; automatically wakes installed managed servers during Manuscript audits.
+- **In-App Signed Updates (`tauri-plugin-updater`, `updates.rs`, `AboutModal.tsx`):**
+  - Detects NSIS vs. MSI vs. portable installs, verifies Ed25519-signed `latest.json` update packages, downloads with a live progress bar, installs passively, and restarts Nassila directly inside the app (portable builds retain a clear release-page fallback).
+  - Added `scripts/generate-updater-manifest.mjs` to emit signed `latest.json` alongside NSIS/MSI release builds.
+- **Zero-Dependency Markdown Renderer (`SimpleMarkdown.tsx`):**
+  - Renders GitHub release notes cleanly inside **About Nassila** (headings, bold/italic, inline code, bullet/numbered lists, and allowlisted HTTPS links routed to the OS browser) with zero `dangerouslySetInnerHTML`.
+
+### Fixed
+
+- **About Modal Update Header Clipping (`AboutModal.tsx`):** Separated the `"Version vX.Y.Z is available."` heading from the scrollable release notes box and raised the release notes cap from `600` to `4000` characters.
+
 ## [3.0.2] — 2026-12-26 · Native Intelligence Wiring & Codebase Hardening
 
 App version **3.0.2**. Completes native in-process wiring of vendored Rust **`maktab-cite`** and optional local **`maktab-embed`** (EmbeddingGemma-2) across the Tauri v2 desktop app, trims redundant TypeScript/Rust/i18n layers (`−8,064` raw LOC / `−12.1%`, zero new dependencies), and ships 6 verified accuracy fixes from a live 8-manuscript EN/AR re-audit.

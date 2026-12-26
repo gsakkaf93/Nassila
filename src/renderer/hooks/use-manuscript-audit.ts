@@ -69,6 +69,22 @@ export function useManuscriptAudit() {
         irCitationSpans = bundle.citationUtf16Spans ?? []
       }
 
+      let resolvedLlmBaseUrl = auditState.llmBaseUrl
+      let resolvedEmbedBaseUrl = auditState.embedBaseUrl
+      if (window.api?.aiRuntimeEnsureStarted) {
+        const isLocalLlm =
+          auditState.llmEnabled &&
+          (auditState.llmPresetId === 'llamacpp' ||
+            /^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?/i.test(auditState.llmBaseUrl))
+        if (isLocalLlm || auditState.embedEnabled) {
+          const started = await window.api
+            .aiRuntimeEnsureStarted(isLocalLlm, auditState.embedEnabled)
+            .catch(() => null)
+          if (started?.sanadUrl) resolvedLlmBaseUrl = started.sanadUrl
+          if (started?.embedUrl) resolvedEmbedBaseUrl = started.embedUrl
+        }
+      }
+
       const request: ManuscriptAuditStartRequest = {
         runId,
         rawText,
@@ -88,10 +104,10 @@ export function useManuscriptAudit() {
         llm: {
           enabled: auditState.llmEnabled,
           presetId: auditState.llmPresetId,
-          baseUrl: auditState.llmBaseUrl,
+          baseUrl: resolvedLlmBaseUrl,
           model: auditState.llmModel
         },
-        embed: { enabled: auditState.embedEnabled, baseUrl: auditState.embedBaseUrl },
+        embed: { enabled: auditState.embedEnabled, baseUrl: resolvedEmbedBaseUrl },
         unpaywallEmail: auditState.unpaywallEmail,
         sourceArtifactsByBibKey: useOuroborosLoopStore.getState().sourceArtifactsByBibKey,
         bibKeyFilter: options.bibKeyFilter,
@@ -114,7 +130,7 @@ export function useManuscriptAudit() {
       try {
         const recorder = new AuditTrailRecorder(runId)
         const api = window.api
-        const about = await api?.getAppAbout().catch(() => ({ name: 'Nassila', version: '3.0.2' }))
+        const about = await api?.getAppAbout().catch(() => ({ name: 'Nassila', version: '3.0.3' }))
         const encryptionAvailable = await api?.isEncryptionAvailable().catch(() => false)
         const persisted: AuditRunProvenance[] = await api?.provenanceReadRecent?.().catch(() => []) ?? []
         const mergedPriorRuns = mergePriorRuns(request.priorRuns, persisted)
@@ -122,7 +138,7 @@ export function useManuscriptAudit() {
 
         const services = withAuditTrail(
           {
-            appVersion: about?.version ?? '3.0.2',
+            appVersion: about?.version ?? '3.0.3',
             resolveRegistry,
             alignMetadata,
             europePmcJats: (pmcid) => api.europePmcJatsByPmcid(pmcid),

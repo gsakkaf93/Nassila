@@ -1,12 +1,14 @@
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Component, Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 
 use maktab_embed::ChunkIndex;
 use reqwest::redirect::Policy;
+
+use crate::ai_runtime::ManagedAiState;
 
 pub const CONFIG_DIR_NAME: &str = ".nassila";
 pub const LEGACY_CONFIG_DIR_NAME: &str = ".citations-style";
@@ -18,6 +20,7 @@ pub struct AppState {
     pub http_client: reqwest::Client,
     pub llm_client: reqwest::Client,
     pub embed_index_cache: Mutex<HashMap<String, ChunkIndex>>,
+    pub ai_runtime: Arc<ManagedAiState>,
 }
 
 impl AppState {
@@ -43,6 +46,7 @@ impl AppState {
             http_client,
             llm_client,
             embed_index_cache: Mutex::new(HashMap::new()),
+            ai_runtime: Arc::new(ManagedAiState::new()),
         })
     }
 

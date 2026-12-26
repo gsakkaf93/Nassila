@@ -51,11 +51,54 @@ export interface AppUpdateCheckResult {
   currentVersion: string
   latestVersion: string | null
   updateAvailable: boolean
+  canAutoUpdate?: boolean
+  installFlavor?: 'nsis' | 'msi' | 'portable' | string
   releaseUrl: string | null
   releaseNotes: string | null
   publishedAt: string | null
   status: 'up_to_date' | 'update_available' | 'error'
   error: string | null
+}
+
+export interface AppUpdateProgress {
+  stage: 'downloading' | 'installing' | string
+  bytesDownloaded: number
+  totalBytes?: number | null
+}
+
+export interface AiRuntimeHardware {
+  gpuName: string | null
+  vramGb: number | null
+  ramGb: number | null
+  recommendedBackend: 'vulkan' | 'cpu' | string
+}
+
+export interface AiRuntimeStatus {
+  runtimeDir: string
+  llamaVersion: string
+  engineReady: boolean
+  engineBackend: string | null
+  sanadModelReady: boolean
+  sanadModelBytes: number
+  embedModelReady: boolean
+  embedModelBytes: number
+  sanadRunning: boolean
+  sanadUrl: string | null
+  embedRunning: boolean
+  embedUrl: string | null
+  hardware: AiRuntimeHardware
+}
+
+export interface AiDownloadProgress {
+  component: string
+  stage: 'downloading' | 'extracting' | 'ready' | 'cancelled' | string
+  bytesDownloaded: number
+  totalBytes?: number | null
+}
+
+export interface AiEnsureStartedResult {
+  sanadUrl: string | null
+  embedUrl: string | null
 }
 
 export interface PdfExtractOptions {
@@ -145,7 +188,17 @@ export interface DesktopApi {
   listTemplates: () => Promise<StructureTemplate[]>
   getAppAbout: () => Promise<{ name: string; version: string }>
   checkForUpdates?: () => Promise<AppUpdateCheckResult>
+  installUpdate?: () => Promise<void>
+  onUpdateDownloadProgress?: (callback: (progress: AppUpdateProgress) => void) => () => void
   openExternalUrl?: (url: string) => Promise<void>
+  aiRuntimeStatus?: () => Promise<AiRuntimeStatus>
+  aiRuntimeDownload?: (component: 'engine_vulkan' | 'engine_cpu' | 'sanad_7b' | 'embed_gemma' | 'all') => Promise<AiRuntimeStatus>
+  aiRuntimeCancelDownload?: () => Promise<void>
+  aiRuntimeStart?: (service: 'sanad' | 'embed' | 'all') => Promise<AiRuntimeStatus>
+  aiRuntimeEnsureStarted?: (needSanad: boolean, needEmbed: boolean) => Promise<AiEnsureStartedResult>
+  aiRuntimeStop?: (service?: 'sanad' | 'embed' | 'all') => Promise<AiRuntimeStatus>
+  aiRuntimeRemove?: (component: 'engine' | 'sanad_7b' | 'embed_gemma' | 'all') => Promise<AiRuntimeStatus>
+  onAiDownloadProgress?: (callback: (progress: AiDownloadProgress) => void) => () => void
   setMenuLocale: (locale: 'en' | 'ar') => Promise<void>
   notifyShow: (payload: { title: string; body: string }) => Promise<{ shown: boolean }>
   predatory: {

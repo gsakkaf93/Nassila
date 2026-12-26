@@ -1,3 +1,4 @@
+mod ai_runtime;
 mod fs_config;
 mod maktab_bridge;
 mod menu;
@@ -8,7 +9,7 @@ mod updates;
 
 use std::sync::atomic::Ordering;
 
-use tauri::{Emitter, Manager, WindowEvent};
+use tauri::{Emitter, Manager, RunEvent, WindowEvent};
 
 use crate::state::AppState;
 
@@ -16,9 +17,10 @@ use crate::state::AppState;
 pub fn run() {
     let app_state = AppState::new().expect("failed to initialize AppState");
 
-    tauri::Builder::default()
+    let app = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(app_state)
         .setup(|app| {
             let menu = menu::build_app_menu(app.handle(), "en")?;
@@ -59,7 +61,16 @@ pub fn run() {
             fs_config::notify_show,
             menu::app_set_menu_locale,
             updates::app_check_for_updates,
+            updates::app_install_update,
             updates::app_open_external_url,
+            // Managed local AI runtime (llama-server + Sanad 7B + EmbeddingGemma)
+            ai_runtime::ai_runtime_status,
+            ai_runtime::ai_runtime_download,
+            ai_runtime::ai_runtime_cancel_download,
+            ai_runtime::ai_runtime_start,
+            ai_runtime::ai_runtime_ensure_started,
+            ai_runtime::ai_runtime_stop,
+            ai_runtime::ai_runtime_remove,
             // Network proxy, secrets & LLM
             net_proxy::http_proxy_fetch,
             net_proxy::network_check,
@@ -89,6 +100,13 @@ pub fn run() {
             ocr_runtime::maktab_ocr_download_pack,
             ocr_runtime::maktab_ocr_remove_layout_pack,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running Nassila Tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while building Nassila Tauri application");
+
+    app.run(|app_handle, event| {
+        if matches!(event, RunEvent::Exit | RunEvent::ExitRequested { .. }) {
+            let state = app_handle.state::<AppState>();
+            state.ai_runtime.stop_all();
+        }
+    });
 }

@@ -1,10 +1,15 @@
 import { useCallback, useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
-import type { AppUpdateCheckResult } from '../../shared/desktop-api'
+import type { AppUpdateCheckResult, AppUpdateProgress } from '../../shared/desktop-api'
 import i18n from '../i18n/config'
 import { Button } from './ui/button'
+import { SimpleMarkdown } from './ui/SimpleMarkdown'
 import { useShellStore } from '../stores/shell-store'
+
+function formatMegabytes(bytes: number): string {
+  return (bytes / (1024 * 1024)).toFixed(1)
+}
 
 export default function AboutModal() {
   const open = useShellStore((s) => s.aboutModalOpen)
@@ -14,20 +19,25 @@ export default function AboutModal() {
   const { t } = useTranslation()
   const [meta, setMeta] = useState<{ name?: string; version?: string } | null>(null)
   const [checkingUpdate, setCheckingUpdate] = useState(false)
+  const [installingUpdate, setInstallingUpdate] = useState(false)
+  const [installProgress, setInstallProgress] = useState<AppUpdateProgress | null>(null)
+  const [installError, setInstallError] = useState<string | null>(null)
   const [updateResult, setUpdateResult] = useState<AppUpdateCheckResult | null>(null)
   const product = t('app.productName')
 
   const handleCheckUpdates = useCallback(async () => {
     if (!window.api?.checkForUpdates) return
     setCheckingUpdate(true)
+    setInstallError(null)
     try {
       const result = await window.api.checkForUpdates()
       setUpdateResult(result)
     } catch (err) {
       setUpdateResult({
-        currentVersion: meta?.version ?? '3.0.0',
+        currentVersion: meta?.version ?? '3.0.3',
         latestVersion: null,
         updateAvailable: false,
+        canAutoUpdate: false,
         releaseUrl: null,
         releaseNotes: null,
         publishedAt: null,
@@ -39,10 +49,27 @@ export default function AboutModal() {
     }
   }, [meta?.version])
 
+  const handleInstallUpdate = useCallback(async () => {
+    if (!window.api?.installUpdate) return
+    setInstallingUpdate(true)
+    setInstallError(null)
+    setInstallProgress({ stage: 'downloading', bytesDownloaded: 0, totalBytes: null })
+    try {
+      await window.api.installUpdate()
+    } catch (err) {
+      setInstallError(err instanceof Error ? err.message : String(err))
+      setInstallingUpdate(false)
+      setInstallProgress(null)
+    }
+  }, [])
+
   useEffect(() => {
     if (!open) return
     let cancelled = false
     setUpdateResult(null)
+    setInstallError(null)
+    setInstallProgress(null)
+    setInstallingUpdate(false)
     void window.api
       ?.getAppAbout()
       .then((m) => {
@@ -51,8 +78,12 @@ export default function AboutModal() {
       .catch(() => {
         if (!cancelled) setMeta(null)
       })
+    const unsub = window.api?.onUpdateDownloadProgress?.((p) => {
+      if (!cancelled) setInstallProgress(p)
+    })
     return () => {
       cancelled = true
+      unsub?.()
     }
   }, [open])
 
@@ -65,6 +96,11 @@ export default function AboutModal() {
 
   if (!open || typeof document === 'undefined') return null
 
+  const pct =
+    installProgress?.totalBytes && installProgress.totalBytes > 0
+      ? Math.min(100, Math.round((installProgress.bytesDownloaded / installProgress.totalBytes) * 100))
+      : null
+
   return createPortal(
     <div
       className="fixed inset-0 z-[300] flex items-center justify-center bg-black/45 p-4"
@@ -75,7 +111,7 @@ export default function AboutModal() {
       onKeyDown={(e) => e.key === 'Escape' && setAboutModalOpen(false)}
     >
       <div
-        className="max-h-[90vh] w-full max-w-md overflow-auto rounded-xl border border-border bg-card p-6 shadow-xl"
+        className="max-h-[90vh] w-full max-w-lg overflow-auto rounded-xl border border-border bg-card p-6 shadow-xl"
         dir={i18n.language === 'ar' ? 'rtl' : 'ltr'}
         onClick={(e) => e.stopPropagation()}
       >
@@ -91,21 +127,21 @@ export default function AboutModal() {
         </dl>
 
         {window.api?.checkForUpdates ? (
-          <div className="mt-4 rounded-lg border border-border bg-background/60 p-3">
+          <div className="mt-4 rounded-lg border border-border bg-background/60 p-3.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-xs font-medium text-foreground">{t('about.updates.title')}</span>
+              <span className="text-xs font-semibold text-foreground">{t('about.updates.title')}</span>
               <Button
                 type="button"
                 size="sm"
                 variant="outline"
-                disabled={checkingUpdate}
+                disabled={checkingUpdate || installingUpdate}
                 onClick={() => void handleCheckUpdates()}
               >
                 {checkingUpdate ? t('about.updates.checking') : t('about.updates.check')}
               </Button>
             </div>
             {updateResult ? (
-              <div className="mt-2 space-y-1.5 text-xs">
+              <div className="mt-3 space-y-2.5 text-xs">
                 {updateResult.status === 'up_to_date' ? (
                   <p className="text-[var(--verdict-pass)]">
                     {t('about.updates.upToDate', { version: updateResult.currentVersion })}
@@ -113,24 +149,84 @@ export default function AboutModal() {
                 ) : null}
                 {updateResult.status === 'update_available' ? (
                   <>
-                    <p className="font-medium text-foreground">
+                    <p className="font-medium leading-normal text-foreground">
                       {t('about.updates.available', {
                         version: updateResult.latestVersion ?? ''
                       })}
                     </p>
                     {updateResult.releaseNotes ? (
-                      <p className="max-h-24 overflow-auto whitespace-pre-wrap text-[11px] text-muted-foreground">
-                        {updateResult.releaseNotes}
+                      <div className="max-h-48 overflow-y-auto rounded-md border border-border/70 bg-card p-3">
+                        <SimpleMarkdown
+                          markdown={updateResult.releaseNotes}
+                          onOpenLink={(url) => void window.api?.openExternalUrl?.(url)}
+                        />
+                      </div>
+                    ) : null}
+
+                    {installingUpdate && installProgress ? (
+                      <div className="space-y-1.5 rounded-md border border-border bg-card p-2.5">
+                        <div className="flex items-center justify-between text-[11px] text-foreground">
+                          <span>
+                            {installProgress.stage === 'installing'
+                              ? t('about.updates.installing')
+                              : t('about.updates.downloading', {
+                                  downloaded: formatMegabytes(installProgress.bytesDownloaded),
+                                  total: installProgress.totalBytes
+                                    ? formatMegabytes(installProgress.totalBytes)
+                                    : '—'
+                                })}
+                          </span>
+                          {pct !== null ? (
+                            <span className="font-mono tabular-nums text-muted-foreground">{pct}%</span>
+                          ) : null}
+                        </div>
+                        <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
+                          <div
+                            className="h-full bg-primary transition-[width] duration-150"
+                            style={{ width: `${installProgress.stage === 'installing' ? 100 : (pct ?? 25)}%` }}
+                          />
+                        </div>
+                      </div>
+                    ) : null}
+
+                    {installError ? (
+                      <p className="text-[var(--verdict-warn)]">
+                        {t('about.updates.installFailed', { message: installError })}
                       </p>
                     ) : null}
-                    {updateResult.releaseUrl ? (
-                      <Button
-                        type="button"
-                        size="sm"
-                        onClick={() => void window.api?.openExternalUrl?.(updateResult.releaseUrl!)}
-                      >
-                        {t('about.updates.openRelease')}
-                      </Button>
+
+                    <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                      {updateResult.canAutoUpdate && window.api?.installUpdate ? (
+                        <Button
+                          type="button"
+                          size="sm"
+                          disabled={installingUpdate}
+                          onClick={() => void handleInstallUpdate()}
+                        >
+                          {installingUpdate
+                            ? t('about.updates.installingShort')
+                            : t('about.updates.installNow', {
+                                version: updateResult.latestVersion ?? ''
+                              })}
+                        </Button>
+                      ) : null}
+                      {updateResult.releaseUrl ? (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant={updateResult.canAutoUpdate ? 'outline' : 'default'}
+                          disabled={installingUpdate}
+                          onClick={() => void window.api?.openExternalUrl?.(updateResult.releaseUrl!)}
+                        >
+                          {t('about.updates.openRelease')}
+                        </Button>
+                      ) : null}
+                    </div>
+
+                    {updateResult.installFlavor === 'portable' ? (
+                      <p className="text-[11px] text-muted-foreground">
+                        {t('about.updates.portableHint')}
+                      </p>
                     ) : null}
                   </>
                 ) : null}

@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { findPresetByBaseUrl } from '../../settings/llm-presets'
 import { sanadSetupDocsUrl } from '../../../shared/sanad-setup-links'
 import { Button } from '../ui/button'
+import ManagedAiPanel from './ManagedAiPanel'
 import { DEFAULT_EMBED_BASE_URL, useManuscriptAuditStore } from '../../stores/manuscript-audit-store'
 import { useManuscriptAuditPrefsSync } from '../../hooks/use-manuscript-audit-prefs-sync'
 import { patchSanadSetupPrefs, useSanadSetupPrompt } from '../../hooks/use-sanad-setup-prompt'
@@ -199,6 +200,8 @@ export default function LocalModelsSettings() {
           {t('settings.localModels.setupGuide')}
         </button>
       </div>
+
+      <ManagedAiPanel />
 
       <label className="flex cursor-pointer items-start gap-2">
         <input

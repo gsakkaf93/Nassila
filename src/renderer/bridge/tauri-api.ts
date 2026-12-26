@@ -1,7 +1,11 @@
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import type {
+  AiDownloadProgress,
+  AiEnsureStartedResult,
+  AiRuntimeStatus,
   AppUpdateCheckResult,
+  AppUpdateProgress,
   DesktopApi,
   LlmChatMessage,
   LlmConfig,
@@ -230,7 +234,20 @@ export function installTauriBridge(): void {
     listTemplates: () => invoke<StructureTemplate[]>('templates_list'),
     getAppAbout: () => invoke<{ name: string; version: string }>('app_get_about'),
     checkForUpdates: () => invoke<AppUpdateCheckResult>('app_check_for_updates'),
+    installUpdate: () => invoke<void>('app_install_update'),
+    onUpdateDownloadProgress: (callback) =>
+      listenAsync<AppUpdateProgress>('app:update-download-progress', callback),
     openExternalUrl: (url) => invoke<void>('app_open_external_url', { url }),
+    aiRuntimeStatus: () => invoke<AiRuntimeStatus>('ai_runtime_status'),
+    aiRuntimeDownload: (component) => invoke<AiRuntimeStatus>('ai_runtime_download', { component }),
+    aiRuntimeCancelDownload: () => invoke<void>('ai_runtime_cancel_download'),
+    aiRuntimeStart: (service) => invoke<AiRuntimeStatus>('ai_runtime_start', { service }),
+    aiRuntimeEnsureStarted: (needSanad, needEmbed) =>
+      invoke<AiEnsureStartedResult>('ai_runtime_ensure_started', { needSanad, needEmbed }),
+    aiRuntimeStop: (service) => invoke<AiRuntimeStatus>('ai_runtime_stop', { service: service ?? 'all' }),
+    aiRuntimeRemove: (component) => invoke<AiRuntimeStatus>('ai_runtime_remove', { component }),
+    onAiDownloadProgress: (callback) =>
+      listenAsync<AiDownloadProgress>('ai:download-progress', callback),
     setMenuLocale: (locale) => invoke<void>('app_set_menu_locale', { locale }),
     notifyShow: (payload) => invoke<{ shown: boolean }>('notify_show', { payload }),
     predatory: {
