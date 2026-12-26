@@ -1,5 +1,9 @@
 [![Nassila banner](docs/media/banner.png)](https://github.com/gsakkaf93/Nassila/releases/latest)
 
+<p align="center">
+  <strong>English</strong> · <a href="README.ar.md">العربية</a>
+</p>
+
 # Nassila
 
 **Nassila** (ناسيلا) is a native Windows desktop app (Tauri v2 + Rust) that helps you **clean and check a reference list before you submit** — not a full reference manager, but a quality pass on citations you already have.

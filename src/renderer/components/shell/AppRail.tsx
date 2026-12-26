@@ -19,6 +19,7 @@ import { useShellStore, type AppSurface } from '../../stores/shell-store'
 import { useThemeStore } from '../../stores/theme-store'
 import { Icon } from '../ui/icon'
 import { Tooltip } from '../ui/tooltip'
+import nassilaMarkUrl from '../../assets/nassila-mark.png'
 
 const SURFACES: { id: AppSurface; labelKey: string; icon: typeof LuFileText }[] = [
   { id: 'loop', labelKey: 'shell.mode.manuscript', icon: LuFileText },
@@ -126,12 +127,12 @@ export default function AppRail() {
           }
         >
           <div className="flex items-center gap-2.5 min-w-0">
-            <div
+            <img
+              src={nassilaMarkUrl}
+              alt=""
               aria-hidden="true"
-              className="flex h-7 w-7 shrink-0 select-none items-center justify-center rounded-lg bg-primary text-xs font-bold text-primary-foreground"
-            >
-              {isArabic ? 'ن' : 'N'}
-            </div>
+              className="h-7 w-7 shrink-0 select-none rounded-lg"
+            />
             {!sidebarCollapsed ? (
               <span className="truncate text-sm font-semibold text-foreground">
                 {t('app.productName')}
