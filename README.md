@@ -15,23 +15,26 @@ Import or paste your bibliography, fix common errors, verify rows against Crossr
 
 | | |
 |---|---|
-| **Download (Windows)** | [**v3.0.3**](https://github.com/gsakkaf93/Nassila/releases/tag/v3.0.3) · [Latest release](https://github.com/gsakkaf93/Nassila/releases/latest) |
+| **Download (Windows)** | [**v3.1.0**](https://github.com/gsakkaf93/Nassila/releases/tag/v3.1.0) · [Latest release](https://github.com/gsakkaf93/Nassila/releases/latest) |
 | **Sanad model (HF)** | [`nassila-sanad-7b`](https://huggingface.co/QinEmPeRoR93/nassila-sanad-7b) (**FT-7L** / v131 — sole tier, bilingual EN + AR; `DKL-5.6G` recommended default for 8 GB+ VRAM) — setup on the [website](https://nassila-web.vercel.app/en/docs/sanad-setup) |
 | **Website & docs** | [nassila-web.vercel.app](https://nassila-web.vercel.app) — [How-to](https://nassila-web.vercel.app/en/docs/how-to) · [User guide](https://nassila-web.vercel.app/en/docs/user-guide) · [Changelog](https://nassila-web.vercel.app/en/changelog) |
 | **Documentation (repo)** | [How-to guide](docs/HOW_TO_GUIDE.md) · [User guide](docs/USER_GUIDE.md) · [Brand](docs/BRAND.md) · [Changelog](CHANGELOG.md) |
 | **License** | [MITNC-1.1](LICENSE) · source-available |
 
-> End users: install from **Releases** ([**v3.0.3**](https://github.com/gsakkaf93/Nassila/releases/tag/v3.0.3)) or visit the [**website**](https://nassila-web.vercel.app). Developers: clone this repo and see [Getting started](#getting-started).
+> End users: install from **Releases** ([**v3.1.0**](https://github.com/gsakkaf93/Nassila/releases/tag/v3.1.0)) or visit the [**website**](https://nassila-web.vercel.app). Developers: clone this repo and see [Getting started](#getting-started).
 
 The name **Nassila** is coined, inspired by the idea of a **sanad** (سند): a clear chain from what you write to where it came from.
 
-## What's new in v3.0.3 — Zero-Setup Local AI & In-App Updates
+## What's new in v3.1.0 — Masdar Auto + Bibliography Redesign
 
-- **One-Click Managed Local AI:** Settings → Local Models now downloads and runs `llama.cpp` (`b13723` Vulkan GPU / CPU), bilingual **Sanad 7B (`DKL-5.6G`)**, and **EmbeddingGemma (`Q8_0`)** automatically with resumable downloads, Dual-Process Split (CPU embeddings + GPU Sanad to prevent 8 GB VRAM OOM), ephemeral loopback ports, and crash-safe Windows Job Object cleanup.
-- **In-App Signed Updates (NSIS & MSI):** Built-in `tauri-plugin-updater` with Ed25519 signature verification downloads, installs, and restarts directly inside **About Nassila** with live progress (portable builds keep a clean release-page link).
-- **Formatted Markdown Release Notes:** Zero-dependency React Markdown renderer displays release notes cleanly inside **About Nassila** with fixed scroll layout.
+- **Redesigned One-Click Bibliography Studio:** Single smart input bar (auto-detecting DOIs, PMIDs, PMCIDs, arXiv IDs, URLs, BibTeX/RIS/CSL-JSON, or plain text), unified **Clean & Verify** pipeline (duplicates, autocorrect, missing DOIs, and registry verification in one click while preserving manual-only DOI↔title conflicts), and an always-visible **Style & Export Bar** with live Formatted Preview and 1-click **Copy formatted**.
+- **Masdar Auto & Library Proxy Prefixes:** Zero-config open-access cited-PDF waterfall (Europe PMC JATS → OpenAlex OA PDFs → arXiv → Unpaywall) with local SHA-256 text caching, plus configurable HTTPS institutional library proxy prefixes (automatic SSO login-wall guard + 1-click **Open via Library Proxy ↗** in your browser).
+- **Page Provenance Chips (`maktab-ir`):** Manuscript scan-coverage chips (`pp · Digital` / `pp · N OCR`) in the editor footer and Sharh summary, plus `MS p. N`, `Source p. N`, and extraction-tier chips across the Sources Table and Evidence Inspector.
+- **Zenodo & GitHub Resolve:** First-class Zenodo record/DOI/search resolution and full GitHub repository/release/`CITATION.cff` resolution with `Dataset`, `Model card`, and `Software release` classification (confirm-before-apply).
+- **Managed Local AI Upgrades:** Zero-copy **Scan existing folder…** and per-file **Locate / Change / Unlink** for existing `llama-server` (CUDA/Vulkan/CPU) and GGUF weights, live `llama.cpp` latest-release lookup on startup, cleaner `Sanad 7B` labeling, and a trimmed LTO release build (`~8.98 MiB` NSIS setup).
+- **Desktop Icon & Favicon Parity:** Rebuilt Win32 DIB-encoded `icon.ico`, wired HTML favicons, added NSIS shell icon-cache refresh on upgrade, and removed duplicate Manuscript upload chrome.
 
-Earlier releases: [CHANGELOG.md](CHANGELOG.md) · [v3.0.2 release](https://github.com/gsakkaf93/Nassila/releases/tag/v3.0.2) · [v3.0.1 release](https://github.com/gsakkaf93/Nassila/releases/tag/v3.0.1) · [v3.0.0 Nassila Native](https://github.com/gsakkaf93/Nassila/releases/tag/v3.0.0).
+Earlier releases: [CHANGELOG.md](CHANGELOG.md) · [v3.0.3](https://github.com/gsakkaf93/Nassila/releases/tag/v3.0.3) · [v3.0.2](https://github.com/gsakkaf93/Nassila/releases/tag/v3.0.2) · [v3.0.1](https://github.com/gsakkaf93/Nassila/releases/tag/v3.0.1) · [v3.0.0 Nassila Native](https://github.com/gsakkaf93/Nassila/releases/tag/v3.0.0).
 
 ## Who is this for?
 

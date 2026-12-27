@@ -22,8 +22,14 @@ function coverageLabelKey(coverage: L3Coverage): string {
   switch (coverage) {
     case 'full_text_oa_europe_pmc':
       return 'loop.coverage.fullTextEpmc'
+    case 'full_text_oa_openalex':
+      return 'loop.coverage.fullTextOpenAlex'
+    case 'full_text_oa_arxiv':
+      return 'loop.coverage.fullTextArxiv'
     case 'full_text_oa_unpaywall':
       return 'loop.coverage.fullTextOa'
+    case 'full_text_library_proxy':
+      return 'loop.coverage.fullTextProxy'
     case 'full_text_attached_pdf':
       return 'loop.pdfAttached'
     case 'abstract_only_closed':
@@ -143,6 +149,16 @@ export default function LoopAuditDetail({ finding, onReaudit }: LoopAuditDetailP
               {t('loop.attachPdfClear')}
             </Button>
           ) : null}
+          {finding.proxyAccessUrl ? (
+            <a
+              href={finding.proxyAccessUrl}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex h-7 items-center rounded-md border border-border bg-surface px-2.5 text-xs font-medium text-foreground transition-colors hover:bg-accent"
+            >
+              {t('loop.provenance.openViaProxy')} ↗
+            </a>
+          ) : null}
         </div>
         {artifact ? (
           <p className="mt-2 truncate text-[11px] text-muted-foreground tabular-nums" title={artifact.path}>
@@ -190,7 +206,7 @@ export default function LoopAuditDetail({ finding, onReaudit }: LoopAuditDetailP
       </section>
 
       {citeCount > 0 ? (
-        <section className="min-h-0 flex-1 px-4 py-3">
+        <section className="shrink-0 px-4 py-3">
           <h4 className="text-xs font-semibold text-foreground">
             {t('loop.groundingSites')}
             <span className="ms-1.5 font-normal text-muted-foreground tabular-nums">({citeCount})</span>
@@ -202,11 +218,11 @@ export default function LoopAuditDetail({ finding, onReaudit }: LoopAuditDetailP
           </div>
         </section>
       ) : (
-        <p className="px-4 py-6 text-sm text-muted-foreground">{t('loop.noCiteSites')}</p>
+        <p className="shrink-0 px-4 py-6 text-sm text-muted-foreground">{t('loop.noCiteSites')}</p>
       )}
 
       {showShahid ? (
-        <section className="border-t border-border px-4 py-3">
+        <section className="shrink-0 border-t border-border px-4 py-3">
           <h4 className="text-xs font-semibold text-foreground">
             {t('loop.shahid.title')}
           </h4>

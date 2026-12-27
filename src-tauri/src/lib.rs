@@ -25,6 +25,12 @@ pub fn run() {
         .setup(|app| {
             let menu = menu::build_app_menu(app.handle(), "en")?;
             app.set_menu(menu)?;
+            let state = app.state::<AppState>();
+            let client = state.http_client.clone();
+            let ai = state.ai_runtime.clone();
+            tauri::async_runtime::spawn(async move {
+                ai_runtime::warm_latest_llama_release(client, ai).await;
+            });
             Ok(())
         })
         .on_menu_event(|app, event| {
@@ -71,6 +77,10 @@ pub fn run() {
             ai_runtime::ai_runtime_ensure_started,
             ai_runtime::ai_runtime_stop,
             ai_runtime::ai_runtime_remove,
+            ai_runtime::ai_runtime_pick_and_link,
+            ai_runtime::ai_runtime_scan_folder,
+            ai_runtime::ai_runtime_apply_links,
+            ai_runtime::ai_runtime_unlink,
             // Network proxy, secrets & LLM
             net_proxy::http_proxy_fetch,
             net_proxy::network_check,

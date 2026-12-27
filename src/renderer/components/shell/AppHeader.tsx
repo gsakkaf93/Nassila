@@ -1,7 +1,6 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { LuDownload, LuSearch, LuShieldCheck, LuUpload } from 'react-icons/lu'
-import { MAX_VERIFICATION_ITEMS } from '../../../shared/verification-limits'
+import { LuDownload, LuSearch, LuSparkles, LuUpload } from 'react-icons/lu'
 import { useAppCommands } from '../../hooks/use-app-commands'
 import { useCitationStore } from '../../stores/citation-store'
 import { requestConfirm } from '../../stores/confirm-store'
@@ -39,6 +38,7 @@ export default function AppHeader() {
   const report = useManuscriptAuditStore((s) => s.report)
 
   const {
+    cleanAndVerify,
     detectDuplicates,
     exportBibliography,
     exportRis,
@@ -47,7 +47,6 @@ export default function AppHeader() {
     exportManuscriptAuditJson,
     exportManuscriptAuditMarkdown,
     findMissingDois,
-    importManuscript,
     importReferences,
     runAutocorrect,
     verifyReferences
@@ -56,6 +55,7 @@ export default function AppHeader() {
   const [autocorrecting, setAutocorrecting] = useState(false)
   const [findingDois, setFindingDois] = useState(false)
   const [verifying, setVerifying] = useState(false)
+  const [cleaningAll, setCleaningAll] = useState(false)
 
   const showBibActions = appSurface === 'bibliography'
   const showManuscriptActions = appSurface === 'loop'
@@ -93,6 +93,15 @@ export default function AppHeader() {
     } finally {
       setVerifying(false)
       setBibliographyTask('idle')
+    }
+  }
+
+  const handleCleanAndVerify = async () => {
+    setCleaningAll(true)
+    try {
+      await cleanAndVerify()
+    } finally {
+      setCleaningAll(false)
     }
   }
 
@@ -163,18 +172,15 @@ export default function AppHeader() {
                 {t('toolbar.import')}
               </Button>
             </Tooltip>
-            <Tooltip
-              label={t('toolbar.verifyRegistryHint', { maxItems: MAX_VERIFICATION_ITEMS })}
-              side="bottom"
-            >
+            <Tooltip label={t('bibliographyStudio.cleanVerifyHint')} side="bottom">
               <Button
-                onClick={() => void handleVerify()}
-                disabled={citationCount === 0 || verifying || networkStatus !== 'online'}
+                onClick={() => void handleCleanAndVerify()}
+                disabled={citationCount === 0 || cleaningAll || verifying || autocorrecting || findingDois}
                 size="sm"
                 className="h-8 rounded-lg"
               >
-                <Icon icon={LuShieldCheck} size={14} className="me-1.5" />
-                {verifying ? t('toolbar.verifyingBusy') : t('toolbar.verifyRegistry')}
+                <Icon icon={LuSparkles} size={14} className="me-1.5" />
+                {cleaningAll ? t('bibliographyStudio.cleaningShort') : t('bibliographyStudio.cleanVerify')}
               </Button>
             </Tooltip>
             <DropdownMenu
@@ -201,6 +207,12 @@ export default function AppHeader() {
               </DropdownMenuItem>
             </DropdownMenu>
             <DropdownMenu label={t('toolbar.more')} align="start">
+              <DropdownMenuItem
+                disabled={citationCount === 0 || verifying || networkStatus !== 'online'}
+                onSelect={() => void handleVerify()}
+              >
+                {verifying ? t('toolbar.verifyingBusy') : t('toolbar.verifyRegistry')}
+              </DropdownMenuItem>
               <DropdownMenuItem
                 disabled={citationCount === 0 || autocorrecting}
                 onSelect={() => void handleAutocorrect()}
@@ -248,17 +260,6 @@ export default function AppHeader() {
         {showManuscriptActions ? (
           <>
             <SanadStatusPill />
-            <Button
-              onClick={() => void importManuscript()}
-              onMouseDown={(e) => e.preventDefault()}
-              size="sm"
-              variant="outline"
-              className="h-8 rounded-lg"
-              aria-label={t('loop.importManuscript')}
-            >
-              <Icon icon={LuUpload} size={14} className="xl:me-1.5" />
-              <span className="hidden xl:inline">{t('loop.importManuscript')}</span>
-            </Button>
             {report ? (
               <DropdownMenu label={t('shell.exportAudit')} align="end">
                 <DropdownMenuItem onSelect={() => void exportManuscriptAuditJson()}>

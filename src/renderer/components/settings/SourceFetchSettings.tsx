@@ -1,6 +1,10 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { MaktabOcrDownloadProgress, MaktabOcrStatus } from '../../../shared/desktop-api'
+import {
+  MAX_LIBRARY_PROXY_PREFIXES,
+  validateLibraryProxyPrefix
+} from '../../../engine/manuscript/library-proxy'
 import { Button } from '../ui/button'
 import { useManuscriptAuditPrefsSync } from '../../hooks/use-manuscript-audit-prefs-sync'
 import { useManuscriptAuditStore } from '../../stores/manuscript-audit-store'
@@ -16,9 +20,15 @@ export default function SourceFetchSettings() {
   const llmPrefsHydrated = useManuscriptAuditStore((s) => s.llmPrefsHydrated)
   const unpaywallEmail = useManuscriptAuditStore((s) => s.unpaywallEmail)
   const setUnpaywallEmail = useManuscriptAuditStore((s) => s.setUnpaywallEmail)
+  const autoIngestCitedPdfs = useManuscriptAuditStore((s) => s.autoIngestCitedPdfs)
+  const setAutoIngestCitedPdfs = useManuscriptAuditStore((s) => s.setAutoIngestCitedPdfs)
+  const libraryProxyPrefixes = useManuscriptAuditStore((s) => s.libraryProxyPrefixes)
+  const setLibraryProxyPrefixes = useManuscriptAuditStore((s) => s.setLibraryProxyPrefixes)
   const enhancedOcr = useManuscriptAuditStore((s) => s.enhancedOcr)
   const setEnhancedOcr = useManuscriptAuditStore((s) => s.setEnhancedOcr)
 
+  const [proxyDraft, setProxyDraft] = useState('')
+  const [proxyError, setProxyError] = useState<string | null>(null)
   const [ocrStatus, setOcrStatus] = useState<MaktabOcrStatus | null>(null)
   const [busyPack, setBusyPack] = useState<'base' | 'layout' | 'remove-layout' | null>(null)
   const [progress, setProgress] = useState<MaktabOcrDownloadProgress | null>(null)
@@ -116,6 +126,97 @@ export default function SourceFetchSettings() {
           {t('settings.sourceFetch.savedHint')}
         </p>
       ) : null}
+
+      <label className="mt-4 flex cursor-pointer items-start gap-2 text-xs text-foreground">
+        <input
+          type="checkbox"
+          className="mt-0.5 accent-primary"
+          disabled={!llmPrefsHydrated}
+          checked={autoIngestCitedPdfs}
+          onChange={(e) => setAutoIngestCitedPdfs(e.target.checked)}
+        />
+        <span>
+          <span className="font-medium">{t('settings.sourceFetch.autoIngestLabel')}</span>
+          <span className="mt-0.5 block text-[11px] text-muted-foreground">
+            {t('settings.sourceFetch.autoIngestHint')}
+          </span>
+        </span>
+      </label>
+
+      <div className="mt-5 border-t border-border pt-4">
+        <h4 className="text-xs font-semibold text-foreground">
+          {t('settings.sourceFetch.proxyTitle')}
+        </h4>
+        <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
+          {t('settings.sourceFetch.proxySubtitle')}
+        </p>
+        {libraryProxyPrefixes.length > 0 ? (
+          <ul className="mt-2.5 space-y-1.5">
+            {libraryProxyPrefixes.map((prefix) => (
+              <li
+                key={prefix}
+                className="flex items-center justify-between gap-2 rounded-md border border-border bg-background/60 px-2.5 py-1.5 text-xs"
+              >
+                <span className="min-w-0 truncate font-mono text-[11px] text-foreground" dir="ltr" title={prefix}>
+                  {prefix}
+                </span>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  onClick={() =>
+                    setLibraryProxyPrefixes(libraryProxyPrefixes.filter((item) => item !== prefix))
+                  }
+                >
+                  {t('settings.sourceFetch.proxyRemove')}
+                </Button>
+              </li>
+            ))}
+          </ul>
+        ) : null}
+        <div className="mt-2.5 flex items-center gap-2">
+          <input
+            type="url"
+            dir="ltr"
+            value={proxyDraft}
+            disabled={!llmPrefsHydrated || libraryProxyPrefixes.length >= MAX_LIBRARY_PROXY_PREFIXES}
+            onChange={(e) => {
+              setProxyDraft(e.target.value)
+              setProxyError(null)
+            }}
+            placeholder={t('settings.sourceFetch.proxyPlaceholder')}
+            className="min-w-0 flex-1 rounded-md border border-border bg-background px-3 py-1.5 font-mono text-xs text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+          />
+          <Button
+            type="button"
+            size="sm"
+            variant="secondary"
+            disabled={!llmPrefsHydrated || !proxyDraft.trim() || libraryProxyPrefixes.length >= MAX_LIBRARY_PROXY_PREFIXES}
+            onClick={() => {
+              const check = validateLibraryProxyPrefix(proxyDraft)
+              if (!check.ok) {
+                setProxyError(t(`settings.sourceFetch.proxyError.${check.reason}`))
+                return
+              }
+              if (libraryProxyPrefixes.includes(check.normalized)) {
+                setProxyError(t('settings.sourceFetch.proxyError.duplicate'))
+                return
+              }
+              setLibraryProxyPrefixes([...libraryProxyPrefixes, check.normalized])
+              setProxyDraft('')
+              setProxyError(null)
+            }}
+          >
+            {t('settings.sourceFetch.proxyAdd')}
+          </Button>
+        </div>
+        {proxyError ? (
+          <p className="mt-1.5 text-[11px] text-verdict-fail">{proxyError}</p>
+        ) : null}
+        <p className="mt-2 text-[11px] text-muted-foreground">
+          {t('settings.sourceFetch.proxySecurityNote')}
+        </p>
+      </div>
 
       <div className="mt-6 border-t border-border pt-5">
         <h4 className="text-sm font-semibold text-foreground">{t('settings.maktabOcr.title')}</h4>

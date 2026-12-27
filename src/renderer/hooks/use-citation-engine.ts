@@ -250,6 +250,60 @@ export function useCitationEngine() {
     [applyDerivedState]
   )
 
+  const cleanAndVerifyAll = useCallback(
+    async (onStage?: (stage: 'duplicates' | 'autocorrect' | 'dois' | 'verify') => void) => {
+      const initial = useCitationStore.getState()
+      const total = initial.citations.length
+      if (total === 0) {
+        return {
+          total: 0,
+          autocorrected: 0,
+          doisFound: 0,
+          verified: 0,
+          mismatches: 0,
+          duplicates: 0,
+          offline: initial.networkStatus !== 'online'
+        }
+      }
+      const beforeDois = initial.citations.filter((c) => Boolean(c.DOI?.trim())).length
+      const online = initial.networkStatus === 'online'
+
+      // 1. Detect duplicate clusters (never auto-deletes)
+      onStage?.('duplicates')
+      initial.refreshDuplicatesAndPredatory()
+      const duplicates = useCitationStore.getState().duplicates.length
+
+      // 2. Deterministic autocorrect (+ online metadata & missing-DOI pass when online)
+      onStage?.('autocorrect')
+      const preLog = await runAutocorrect(online)
+      if (online) onStage?.('dois')
+      const afterCitations = useCitationStore.getState().citations
+      const afterDois = afterCitations.filter((c) => Boolean(c.DOI?.trim())).length
+      const doisFound = Math.max(0, afterDois - beforeDois)
+
+      // 3. Registry verify (awaited explicitly so caller toast has final mismatch count)
+      let verified = 0
+      let mismatches = useCitationStore.getState().verificationMismatches.length
+      if (online && afterCitations.length > 0) {
+        onStage?.('verify')
+        await refreshVerification(afterCitations)
+        verified = Math.min(afterCitations.length, MAX_VERIFICATION_ITEMS)
+        mismatches = useCitationStore.getState().verificationMismatches.length
+      }
+
+      return {
+        total: useCitationStore.getState().citations.length,
+        autocorrected: preLog.length,
+        doisFound,
+        verified,
+        mismatches,
+        duplicates,
+        offline: !online
+      }
+    },
+    [refreshVerification, runAutocorrect]
+  )
+
   const findMissingDoi = useCallback(
     async (citationId: string): Promise<CorrectionLog[]> => {
       const store = useCitationStore.getState()
@@ -341,6 +395,7 @@ export function useCitationEngine() {
     changeStyle,
     clearStyleTarget,
     runAutocorrect,
+    cleanAndVerifyAll,
     findMissingDoi,
     resolveDoiForCitation,
     applyRegistryTitleForMismatch,

@@ -40,6 +40,7 @@ export default function LoopEditorPane({
   const bibliographyCount = useCitationStore((s) => s.citations.length)
   const manuscriptSourceFormat = useManuscriptAuditStore((s) => s.manuscriptSourceFormat)
   const documentIr = useManuscriptAuditStore((s) => s.documentIr)
+  const irPageProvenance = useManuscriptAuditStore((s) => s.irPageProvenance)
   const irTextSignature = useManuscriptAuditStore((s) => s.irTextSignature)
   const setDocumentBundle = useManuscriptAuditStore((s) => s.setDocumentBundle)
   const embedEnabled = useManuscriptAuditStore((s) => s.embedEnabled)
@@ -356,6 +357,35 @@ export default function LoopEditorPane({
             {manuscriptSourceFormat ? (
               <span className="rounded-md bg-surface px-2 py-0.5 font-mono text-xs font-medium text-foreground">
                 {manuscriptSourceFormat}
+              </span>
+            ) : null}
+
+            {irTextSignature === raw && irPageProvenance && irPageProvenance.pageCount > 0 ? (
+              <span
+                className={[
+                  'rounded-md px-2 py-0.5 font-mono text-xs tabular-nums',
+                  irPageProvenance.lowConfidencePages.length > 0
+                    ? 'bg-verdict-warn-soft text-verdict-warn'
+                    : irPageProvenance.ocrPages > 0
+                      ? 'bg-verdict-info-soft text-verdict-info'
+                      : 'bg-surface text-muted-foreground'
+                ].join(' ')}
+                title={
+                  irPageProvenance.lowConfidencePages.length > 0
+                    ? t('loop.provenance.lowConfidenceTooltip', {
+                        pages: irPageProvenance.lowConfidencePages.join(', ')
+                      })
+                    : undefined
+                }
+              >
+                {irPageProvenance.ocrPages > 0
+                  ? t('loop.provenance.manuscriptPagesOcr', {
+                      total: irPageProvenance.pageCount,
+                      ocr: irPageProvenance.ocrPages
+                    })
+                  : t('loop.provenance.manuscriptPagesDigital', {
+                      total: irPageProvenance.pageCount
+                    })}
               </span>
             ) : null}
 

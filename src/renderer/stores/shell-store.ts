@@ -4,7 +4,8 @@ import type { OutputListFilter } from '../utils/output-filters'
 export type AppSurface = 'loop' | 'bibliography'
 export type LoopViewTab = 'manuscript' | 'table' | 'visuals'
 export type SettingsFocus = 'localModels' | null
-export type BibliographyTask = 'idle' | 'verify' | 'autocorrect' | 'doi'
+export type BibliographyTask = 'idle' | 'verify' | 'autocorrect' | 'doi' | 'clean-verify'
+export type BibliographyViewMode = 'cards' | 'preview'
 export interface ManuscriptJumpTarget {
   offset: number
   length: number
@@ -29,6 +30,8 @@ interface ShellState {
   raqimListFilter: OutputListFilter | null
   bibliographyDrawerOpen: boolean
   bibliographyTask: BibliographyTask
+  bibliographyTaskDetail: string
+  bibliographyViewMode: BibliographyViewMode
   focusMode: boolean
   commandPaletteOpen: boolean
   manuscriptJumpTarget: ManuscriptJumpTarget | null
@@ -54,6 +57,8 @@ interface ShellState {
   setBibliographyDrawerOpen: (open: boolean) => void
   toggleBibliographyDrawer: () => void
   setBibliographyTask: (task: BibliographyTask) => void
+  setBibliographyTaskDetail: (detail: string) => void
+  setBibliographyViewMode: (mode: BibliographyViewMode) => void
   setBibliographyImportStatus: (status: string) => void
   setFocusMode: (open: boolean) => void
   toggleFocusMode: () => void
@@ -77,6 +82,8 @@ export const useShellStore = create<ShellState>((set) => ({
   raqimListFilter: null,
   bibliographyDrawerOpen: false,
   bibliographyTask: 'idle',
+  bibliographyTaskDetail: '',
+  bibliographyViewMode: 'cards',
   focusMode: false,
   commandPaletteOpen: false,
   manuscriptJumpTarget: null,
@@ -115,6 +122,8 @@ export const useShellStore = create<ShellState>((set) => ({
   toggleBibliographyDrawer: () =>
     set((s) => ({ bibliographyDrawerOpen: !s.bibliographyDrawerOpen })),
   setBibliographyTask: (bibliographyTask) => set({ bibliographyTask }),
+  setBibliographyTaskDetail: (bibliographyTaskDetail) => set({ bibliographyTaskDetail }),
+  setBibliographyViewMode: (bibliographyViewMode) => set({ bibliographyViewMode }),
   setBibliographyImportStatus: (bibliographyImportStatus) => set({ bibliographyImportStatus }),
   setFocusMode: (focusMode) => set({ focusMode }),
   toggleFocusMode: () => set((s) => ({ focusMode: !s.focusMode })),

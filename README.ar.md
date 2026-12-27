@@ -17,24 +17,26 @@
 
 | | |
 |---|---|
-| **التنزيل (Windows)** | [**v3.0.3**](https://github.com/gsakkaf93/Nassila/releases/tag/v3.0.3) · [أحدث إصدار](https://github.com/gsakkaf93/Nassila/releases/latest) |
+| **التنزيل (Windows)** | [**v3.1.0**](https://github.com/gsakkaf93/Nassila/releases/tag/v3.1.0) · [أحدث إصدار](https://github.com/gsakkaf93/Nassila/releases/latest) |
 | **نموذج سند (Hugging Face)** | [`nassila-sanad-7b`](https://huggingface.co/QinEmPeRoR93/nassila-sanad-7b) (**FT-7L** / v131 — ثنائي اللغة بالعربية والإنجليزية؛ يُوصى بـ `DKL-5.6G` افتراضيًا لبطاقات 8 جيجابايت VRAM فأكثر) — دليل الإعداد على [الموقع](https://nassila-web.vercel.app/ar/docs/sanad-setup) |
 | **الموقع والتوثيق** | [nassila-web.vercel.app/ar](https://nassila-web.vercel.app/ar) — [دليل الاستخدام](https://nassila-web.vercel.app/ar/docs/how-to) · [الدليل الكامل](https://nassila-web.vercel.app/ar/docs/user-guide) · [سجل التغييرات](https://nassila-web.vercel.app/ar/changelog) |
 | **الوثائق داخل المستودع** | [How-to guide](docs/HOW_TO_GUIDE.md) · [User guide](docs/USER_GUIDE.md) · [Brand](docs/BRAND.md) · [Changelog](CHANGELOG.md) |
 | **الترخيص** | [MITNC-1.1](LICENSE) · متاح المصدر |
 
-> للمستخدمين: نزّل المثبّت من صفحة **Releases** ([**v3.0.3**](https://github.com/gsakkaf93/Nassila/releases/tag/v3.0.3)) أو عبر [**الموقع الرسمي**](https://nassila-web.vercel.app/ar). للمطوّرين: انسخ المستودع واطّلع على خطوات التشغيل أدناه.
+> للمستخدمين: نزّل المثبّت من صفحة **Releases** ([**v3.1.0**](https://github.com/gsakkaf93/Nassila/releases/tag/v3.1.0)) أو من [**الموقع الرسمي**](https://nassila-web.vercel.app/ar). للمطوّرين: انسخ المستودع واطّلع على خطوات التشغيل أدناه.
 
 اسم **ناسيلا** اسم مبتكر مستلهم من فكرة **السَّنَد** (سند): سلسلة توثيقية واضحة تصل ما تكتبه بمصدره الأصيل.
 
-## الجديد في v3.0.3 — الذكاء المحلي المُدار والتحديث التلقائي
+## الجديد في v3.1.0 — مصدر آلي + إعادة تصميم المراجع
 
-- **ذكاء محلي مُدار بنقرة واحدة:** تدير شاشة **الإعدادات ← النماذج المحلية** تنزيل وتشغيل محرك `llama.cpp` (`b13723` بواجهة Vulkan أو CPU)، ونموذج **سند 7B (`DKL-5.6G`)** ثنائي اللغة، و**EmbeddingGemma (`Q8_0`)** تلقائيًا مع دعم استئناف التنزيل، وفصل العمليات المزدوج (EmbeddingGemma على المعالج دون استهلاك VRAM وسند على البطاقة الرسومية لمنع تعارض بطاقات 8 جيجابايت)، ومنافذ محلية مؤقتة، وإغلاق تلقائي آمن عبر Windows Job Object.
-- **تحديثات موقّعة داخل التطبيق (NSIS وMSI):** فحص التحديثات وتنزيلها والتحقق من توقيع Ed25519 وتثبيتها مباشرة من نافذة **عن ناسيلا** مع شريط تقدم حي (وتحتفظ النسخة المحمولة برابط التنزيل المباشر).
-- **عرض منسّق لملخص الإصدارات (Markdown):** عرض العناوين والقوائم والرموز البرمجية والروابط بوضوح داخل نافذة **عن ناسيلا**.
-- **هوية بصرية موحّدة (Editorial Studio):** أيقونة أوروبوروس ريشة الخط الذهبية وشعارات تثبيت Windows وهوية موحّدة بين التطبيق والموقع.
+- **استوديو المراجع المعاد تصميمه بنقرة واحدة:** حقل إدخال ذكي موحّد يتعرّف المعرّفات (`DOI` و`PMID` و`PMCID` و`arXiv` والروابط) وملفات `BibTeX`/`RIS`/`CSL-JSON` والنص الحر، ومسار **تنظيف وتدقيق** موحّد (فحص التكرار والتصحيح وجلب معرّفات DOI الناقصة ومطابقة السجلات مع إبقاء تعارضات العنوان وDOI بيد المستخدم)، وشريط **النمط والتصدير** الظاهر دائمًا مع المعاينة المنسّقة ونسخها بنقرة واحدة.
+- **مصدر آلي وبادئات بروكسي المكتبة الجامعية:** جلب تلقائي لملفات PDF المفتوحة من Europe PMC وOpenAlex وarXiv وUnpaywall مع تخزين مؤقت محلي ببصمة SHA-256، وإضافة بادئات بروكسي HTTPS اختيارية مع كشف جدران تسجيل الدخول وزر **افتح ببروكسي المكتبة ↗** في المتصفح.
+- **شارات توثيق الصفحات (`maktab-ir`):** عرض عدد الصفحات وتغطية المسح الضوئي OCR للمخطوطة، وشارات رقم صفحة المخطوطة وصفحة المصدر ونوع الاستخراج في جدول المصادر ومفصّل الأدلة.
+- **مطابقة Zenodo وGitHub:** مطابقة سجلات Zenodo ومعرّفاتها ومستودعات وإصدارات GitHub وقراءة `CITATION.cff` مع تصنيف مجموعات البيانات وبطاقات النماذج والإصدارات البرمجية قبل التأكيد اليدوي.
+- **تحسينات الذكاء المحلي المُدار:** فحص مجلد موجود وربط ملفات `llama-server` (CUDA/Vulkan/CPU) ونماذج GGUF مباشرة بلا نسخ، والتحقق الحي من أحدث إصدار لـ `llama.cpp` عند فتح التطبيق، وتوحيد التسمية باسم **سند 7B**، وتقليص حجم مثبّت Windows إلى نحو `8.98` م.ب.
+- **توحيد أيقونة سطح المكتب والواجهة:** إعادة بناء `icon.ico` بإطارات DIB متوافقة مع Windows، وربط أيقونة المتصفح وتحديث ذاكرة أيقونات Explorer بعد الترقية، وإزالة زر رفع المخطوطة المكرر.
 
-الإصدارات السابقة: [CHANGELOG.md](CHANGELOG.md) · [v3.0.2](https://github.com/gsakkaf93/Nassila/releases/tag/v3.0.2) · [v3.0.1](https://github.com/gsakkaf93/Nassila/releases/tag/v3.0.1) · [v3.0.0 ناسيلا الأصيلة](https://github.com/gsakkaf93/Nassila/releases/tag/v3.0.0).
+الإصدارات السابقة: [CHANGELOG.md](CHANGELOG.md) · [v3.0.3](https://github.com/gsakkaf93/Nassila/releases/tag/v3.0.3) · [v3.0.2](https://github.com/gsakkaf93/Nassila/releases/tag/v3.0.2) · [v3.0.1](https://github.com/gsakkaf93/Nassila/releases/tag/v3.0.1) · [v3.0.0 ناسيلا الأصيلة](https://github.com/gsakkaf93/Nassila/releases/tag/v3.0.0).
 
 ## أبرز القدرات
 

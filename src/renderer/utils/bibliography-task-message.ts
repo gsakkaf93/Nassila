@@ -8,6 +8,9 @@ export function bibliographyTaskMessage(
   citationCount: number
 ): string | null {
   if (task === 'idle') return null
+  if (task === 'clean-verify') {
+    return t('bibliographyStudio.cleanVerifyBusy', { count: citationCount })
+  }
   if (task === 'verify') {
     if (citationCount > MAX_VERIFICATION_ITEMS) {
       return t('outputPanel.task.verifyCapped', { count: citationCount, max: MAX_VERIFICATION_ITEMS })

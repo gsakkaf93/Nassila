@@ -60,6 +60,7 @@ export function useManuscriptAudit() {
       let documentIr = auditState.irTextSignature === rawText ? auditState.documentIr : null
       let irBodyText = auditState.irTextSignature === rawText ? auditState.irBodyText : null
       let irCitationSpans = auditState.irTextSignature === rawText ? auditState.irCitationSpans : []
+      let pageProvenance = auditState.irTextSignature === rawText ? auditState.irPageProvenance ?? undefined : undefined
 
       if (!documentIr && window.api?.maktabAnalyzeText) {
         const bundle = await window.api.maktabAnalyzeText(rawText)
@@ -67,6 +68,7 @@ export function useManuscriptAudit() {
         documentIr = bundle.ir
         irBodyText = bundle.bodyText ?? null
         irCitationSpans = bundle.citationUtf16Spans ?? []
+        pageProvenance = bundle.pageProvenance
       }
 
       let resolvedLlmBaseUrl = auditState.llmBaseUrl
@@ -109,11 +111,14 @@ export function useManuscriptAudit() {
         },
         embed: { enabled: auditState.embedEnabled, baseUrl: resolvedEmbedBaseUrl },
         unpaywallEmail: auditState.unpaywallEmail,
+        autoIngestCitedPdfs: auditState.autoIngestCitedPdfs,
+        libraryProxyPrefixes: auditState.libraryProxyPrefixes,
         sourceArtifactsByBibKey: useOuroborosLoopStore.getState().sourceArtifactsByBibKey,
         bibKeyFilter: options.bibKeyFilter,
         ...(documentIr ? { documentIr } : {}),
         ...(irBodyText !== null ? { irBodyText } : {}),
         ...(irCitationSpans.length > 0 ? { irCitationSpans } : {}),
+        ...(pageProvenance ? { pageProvenance } : {}),
         priorRuns: previousReport
           ? [
               ...(previousReport.priorRuns ?? []),
@@ -130,7 +135,7 @@ export function useManuscriptAudit() {
       try {
         const recorder = new AuditTrailRecorder(runId)
         const api = window.api
-        const about = await api?.getAppAbout().catch(() => ({ name: 'Nassila', version: '3.0.3' }))
+        const about = await api?.getAppAbout().catch(() => ({ name: 'Nassila', version: '3.1.0' }))
         const encryptionAvailable = await api?.isEncryptionAvailable().catch(() => false)
         const persisted: AuditRunProvenance[] = await api?.provenanceReadRecent?.().catch(() => []) ?? []
         const mergedPriorRuns = mergePriorRuns(request.priorRuns, persisted)
@@ -138,7 +143,7 @@ export function useManuscriptAudit() {
 
         const services = withAuditTrail(
           {
-            appVersion: about?.version ?? '3.0.3',
+            appVersion: about?.version ?? '3.1.0',
             resolveRegistry,
             alignMetadata,
             europePmcJats: (pmcid) => api.europePmcJatsByPmcid(pmcid),

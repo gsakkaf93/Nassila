@@ -21,6 +21,12 @@ export function applyPrefsToStore(p: ManuscriptAuditPrefsV1) {
   if (typeof p.llmModel === 'string') store.setLlmModel(p.llmModel)
   if (typeof p.selectedTemplateId === 'string') store.setSelectedTemplateId(p.selectedTemplateId)
   if (typeof p.enhancedOcr === 'boolean') store.setEnhancedOcr(p.enhancedOcr)
+  if (typeof p.autoIngestCitedPdfs === 'boolean') store.setAutoIngestCitedPdfs(p.autoIngestCitedPdfs)
+  if (Array.isArray(p.libraryProxyPrefixes)) {
+    store.setLibraryProxyPrefixes(
+      p.libraryProxyPrefixes.filter((item): item is string => typeof item === 'string' && item.trim().length > 0).slice(0, 5)
+    )
+  }
   if (typeof p.embedEnabled === 'boolean') store.setEmbedEnabled(p.embedEnabled)
   if (typeof p.embedBaseUrl === 'string' && p.embedBaseUrl.trim()) {
     store.setEmbedBaseUrl(p.embedBaseUrl.trim())
@@ -49,6 +55,8 @@ export function useManuscriptAuditPrefsSync(options: UseManuscriptAuditPrefsSync
   const embedEnabled = useManuscriptAuditStore((s) => s.embedEnabled)
   const embedBaseUrl = useManuscriptAuditStore((s) => s.embedBaseUrl)
   const unpaywallEmail = useManuscriptAuditStore((s) => s.unpaywallEmail)
+  const autoIngestCitedPdfs = useManuscriptAuditStore((s) => s.autoIngestCitedPdfs)
+  const libraryProxyPrefixes = useManuscriptAuditStore((s) => s.libraryProxyPrefixes)
   const enhancedOcr = useManuscriptAuditStore((s) => s.enhancedOcr)
   const selectedTemplateId = useManuscriptAuditStore((s) => s.selectedTemplateId)
   const llmPrefsHydrated = useManuscriptAuditStore((s) => s.llmPrefsHydrated)
@@ -88,6 +96,8 @@ export function useManuscriptAuditPrefsSync(options: UseManuscriptAuditPrefsSync
           llmModel,
           embedEnabled,
           embedBaseUrl: embedBaseUrl.trim() || DEFAULT_EMBED_BASE_URL,
+          autoIngestCitedPdfs,
+          libraryProxyPrefixes,
           selectedTemplateId,
           enhancedOcr
         })
@@ -96,5 +106,5 @@ export function useManuscriptAuditPrefsSync(options: UseManuscriptAuditPrefsSync
     return () => {
       if (saveTimer.current) clearTimeout(saveTimer.current)
     }
-  }, [embedBaseUrl, embedEnabled, enhancedOcr, llmBaseUrl, llmEnabled, llmModel, llmPresetId, llmPrefsHydrated, saveEnabled, selectedTemplateId, unpaywallEmail])
+  }, [autoIngestCitedPdfs, embedBaseUrl, embedEnabled, enhancedOcr, libraryProxyPrefixes, llmBaseUrl, llmEnabled, llmModel, llmPresetId, llmPrefsHydrated, saveEnabled, selectedTemplateId, unpaywallEmail])
 }

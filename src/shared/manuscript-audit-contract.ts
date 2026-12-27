@@ -1,5 +1,11 @@
 import type { CslItem, NetworkStatus } from '../engine/types'
-import type { AuditReport, AuditRunProvenance, CitationFinding, UserAction } from '../engine/manuscript/types'
+import type {
+  AuditReport,
+  AuditRunProvenance,
+  CitationFinding,
+  PageProvenanceSummary,
+  UserAction
+} from '../engine/manuscript/types'
 import type { DocumentIr } from '../engine/manuscript/ir-adapter'
 import { isSourceArtifact, type SourceArtifact } from './source-artifact'
 
@@ -20,12 +26,15 @@ export interface ManuscriptAuditStartRequest {
   }
   llm: { enabled: boolean; presetId: string; baseUrl: string; model: string }
   unpaywallEmail: string
+  autoIngestCitedPdfs?: boolean
+  libraryProxyPrefixes?: string[]
   sourceArtifactsByBibKey?: Record<string, SourceArtifact>
   bibKeyFilter?: string[]
   priorRuns?: AuditRunProvenance[]
   documentIr?: DocumentIr
   irBodyText?: string
   irCitationSpans?: [number, number][]
+  pageProvenance?: PageProvenanceSummary
   embed?: { enabled: boolean; baseUrl: string }
 }
 
@@ -64,6 +73,10 @@ export function sanitizeManuscriptAuditStartRequest(raw: unknown): ManuscriptAud
   if (!isRec(v.userActionsByBibKey)) return null
   if (!isRec(v.template) || !isRec(v.llm) || typeof v.unpaywallEmail !== 'string' || v.unpaywallEmail.length > 320) return null
   if (v.sourceArtifactsByBibKey !== undefined && (!isRec(v.sourceArtifactsByBibKey) || !Object.values(v.sourceArtifactsByBibKey).every(isSourceArtifact))) return null
+  if (v.libraryProxyPrefixes !== undefined) {
+    if (!Array.isArray(v.libraryProxyPrefixes) || v.libraryProxyPrefixes.length > 5) return null
+    if (!v.libraryProxyPrefixes.every((p) => typeof p === 'string' && p.length <= 500)) return null
+  }
   const bibKeyFilter = normalizeBibKeyFilter(v.bibKeyFilter)
   if (bibKeyFilter === null) return null
   return { ...(v as ManuscriptAuditStartRequest), ...(bibKeyFilter !== undefined ? { bibKeyFilter } : {}) }

@@ -3,6 +3,8 @@ import { listen } from '@tauri-apps/api/event'
 import type {
   AiDownloadProgress,
   AiEnsureStartedResult,
+  AiFolderScanResult,
+  AiLinkedPaths,
   AiRuntimeStatus,
   AppUpdateCheckResult,
   AppUpdateProgress,
@@ -188,7 +190,12 @@ export function installTauriBridge(): void {
     maktabExtractPdfPath: (filePath, options) =>
       invoke<NativeExtractionBundle>('maktab_extract_pdf_path', { filePath, ocrEnabled: options?.ocrEnabled, useLayoutPack: options?.useLayoutPack }),
     maktabExtractPdfBytes: (bytes, options) =>
-      invoke<NativeExtractionBundle>('maktab_extract_pdf_bytes', { bytes: Array.from(new Uint8Array(bytes)), ocrEnabled: options?.ocrEnabled, useLayoutPack: options?.useLayoutPack }),
+      invoke<NativeExtractionBundle>('maktab_extract_pdf_bytes', {
+        bytes: Array.from(new Uint8Array(bytes)),
+        ocrEnabled: options?.ocrEnabled,
+        useLayoutPack: options?.useLayoutPack,
+        cacheSourceText: options?.cacheSourceText
+      }),
     maktabAnalyzeText: (text) => invoke<NativeExtractionBundle>('maktab_analyze_text', { text }),
     maktabOcrStatus: () => invoke<MaktabOcrStatus>('maktab_ocr_status'),
     maktabOcrDownloadPack: (pack) => invoke<MaktabOcrStatus>('maktab_ocr_download_pack', { pack }),
@@ -246,6 +253,10 @@ export function installTauriBridge(): void {
       invoke<AiEnsureStartedResult>('ai_runtime_ensure_started', { needSanad, needEmbed }),
     aiRuntimeStop: (service) => invoke<AiRuntimeStatus>('ai_runtime_stop', { service: service ?? 'all' }),
     aiRuntimeRemove: (component) => invoke<AiRuntimeStatus>('ai_runtime_remove', { component }),
+    aiRuntimePickAndLink: (component) => invoke<AiRuntimeStatus>('ai_runtime_pick_and_link', { component }),
+    aiRuntimeScanFolder: () => invoke<AiFolderScanResult>('ai_runtime_scan_folder'),
+    aiRuntimeApplyLinks: (links: AiLinkedPaths) => invoke<AiRuntimeStatus>('ai_runtime_apply_links', { links }),
+    aiRuntimeUnlink: (component) => invoke<AiRuntimeStatus>('ai_runtime_unlink', { component }),
     onAiDownloadProgress: (callback) =>
       listenAsync<AiDownloadProgress>('ai:download-progress', callback),
     setMenuLocale: (locale) => invoke<void>('app_set_menu_locale', { locale }),

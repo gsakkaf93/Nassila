@@ -93,7 +93,10 @@ function buildPassageBuckets(findings: CitationFinding[]): { low: number; medium
 function buildCoverageBreakdown(findings: CitationFinding[]): Record<L3Coverage, number> {
   const breakdown: Record<L3Coverage, number> = {
     full_text_oa_europe_pmc: 0,
+    full_text_oa_openalex: 0,
+    full_text_oa_arxiv: 0,
     full_text_oa_unpaywall: 0,
+    full_text_library_proxy: 0,
     full_text_attached_pdf: 0,
     abstract_only_closed: 0,
     unavailable: 0

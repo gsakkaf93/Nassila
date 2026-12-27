@@ -95,6 +95,16 @@ export function parseHostSpecificTitle(url: URL, profile: WebpageHostProfile): {
     }
   }
 
+  if (profile.platform === 'zenodo' && pathSegments.length >= 2) {
+    const recordId = pathSegments[1]
+    if (/^\d+$/.test(recordId)) {
+      return {
+        title: `Zenodo record ${recordId}`,
+        publisher: 'Zenodo'
+      }
+    }
+  }
+
   if (profile.platform === 'substack') {
     const blogName = host.split('.')[0]
     const articleSlug = pathSegments.length > 0 ? pathSegments[pathSegments.length - 1].replace(/-/g, ' ') : ''

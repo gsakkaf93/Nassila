@@ -14,6 +14,7 @@ export interface ParsedInTextCitation {
   year?: number
   yearSuffix?: string
   locator?: string
+  page?: number
   confidence: 'high' | 'medium' | 'low'
 }
 
@@ -237,8 +238,13 @@ function normalizeForMatch(s: string): string {
     .trim()
 }
 
-function toParsedInTextCitation(cit: IrInTextCitation, span: [number, number] | undefined): ParsedInTextCitation {
+function toParsedInTextCitation(
+  cit: IrInTextCitation,
+  span: [number, number] | undefined,
+  pageByBlockId: Map<number, number>
+): ParsedInTextCitation {
   const isNumeric = cit.kind !== 'author_year'
+  const page = pageByBlockId.get(cit.block_id)
   return {
     kind: isNumeric ? 'numeric' : 'author-year',
     raw: cit.raw,
@@ -248,6 +254,7 @@ function toParsedInTextCitation(cit: IrInTextCitation, span: [number, number] | 
     ...(cit.authors && cit.authors.length > 0 ? { authorFamilyNames: cit.authors } : {}),
     ...(cit.year !== undefined ? { year: cit.year } : {}),
     ...(cit.locator ? { locator: cit.locator } : {}),
+    ...(page !== undefined ? { page } : {}),
     confidence: 'high'
   }
 }
@@ -257,6 +264,12 @@ export function mappingsFromDocumentIr(
   citationUtf16Spans: [number, number][] = [],
   libraryEntries?: BibEntryLike[]
 ): CitationMappingLike[] {
+  const pageByBlockId = new Map<number, number>()
+  for (const block of ir.blocks) {
+    if (typeof block.page === 'number' && block.page > 0) {
+      pageByBlockId.set(block.id, block.page)
+    }
+  }
   if (libraryEntries) {
     const byNumber = new Map<number, BibEntryLike>()
     for (const entry of libraryEntries) {
@@ -264,7 +277,7 @@ export function mappingsFromDocumentIr(
       if (Number.isFinite(n)) byNumber.set(n, entry)
     }
     return ir.citations.map((cit, idx) => {
-      const parsed = toParsedInTextCitation(cit, citationUtf16Spans[idx])
+      const parsed = toParsedInTextCitation(cit, citationUtf16Spans[idx], pageByBlockId)
       const warnings: Array<{ message: string; citationRaw: string }> = []
       const matchedBibKeys: string[] = []
 
@@ -310,7 +323,7 @@ export function mappingsFromDocumentIr(
   }
 
   return ir.citations.map((cit, idx) => {
-    const parsed = toParsedInTextCitation(cit, citationUtf16Spans[idx])
+    const parsed = toParsedInTextCitation(cit, citationUtf16Spans[idx], pageByBlockId)
     const m = mappingByIdx.get(idx)
     const warnings = m?.warning ? [{ citationRaw: parsed.raw, message: m.warning }] : []
     const matchedBibKeys = m ? Array.from(new Set(m.matched_keys)) : []

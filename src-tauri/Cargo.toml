@@ -1,6 +1,6 @@
 [package]
 name = "nassila-desktop"
-version = "3.0.3"
+version = "3.1.0"
 description = "Nassila 3.0 Native — offline academic manuscript verifier and bibliography workbench"
 authors = ["Nassila contributors"]
 edition = "2024"
@@ -20,7 +20,7 @@ tauri-plugin-notification = "2"
 tauri-plugin-updater = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-tokio = { version = "1", features = ["full"] }
+tokio = { version = "1", features = ["sync", "time", "net"] }
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json", "gzip", "stream"] }
 futures-util = "0.3"
 url = "2"
@@ -44,3 +44,21 @@ maktab-embed = { path = "../maktab-core/crates/maktab-embed" }
 
 [dev-dependencies]
 tempfile = "3"
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "s"
+strip = true
+
+# Keep full speed optimization on PDF rasterization, image processing, and OCR tensor math.
+[profile.release.package.hayro]
+opt-level = 3
+[profile.release.package.image]
+opt-level = 3
+[profile.release.package.ndarray]
+opt-level = 3
+[profile.release.package.maktab-ocr]
+opt-level = 3
+[profile.release.package.maktab-pdf]
+opt-level = 3

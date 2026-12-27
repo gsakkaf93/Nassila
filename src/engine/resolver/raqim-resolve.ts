@@ -12,6 +12,8 @@ import { searchCrossRef, resolveDoi } from './crossref'
 import { pmcidToPmid, resolvePmid, searchPubMed } from './pubmed'
 import { resolveOpenAlexDoi, resolveOpenAlexPmid, searchOpenAlex } from './openalex'
 import { resolveDataCiteDoi, searchDataCite } from './datacite'
+import { parseZenodoUrlOrDoi, resolveZenodoRecord, searchZenodoRecords } from './zenodo'
+import { parseGitHubUrl, resolveGitHubRepository, searchGitHubRepositories } from './github'
 import {
   isLegislationCatalogueHost,
   legislationItemFromIdentity,
@@ -214,12 +216,15 @@ async function exactRegistryCandidates(kind: RaqimLookupKind, value: string): Pr
     ]
   }
   if (kind === 'doi') {
-    const [crossref, openalex, datacite] = await Promise.all([
+    const zenodoId = parseZenodoUrlOrDoi(value)
+    const [crossref, openalex, datacite, zenodo] = await Promise.all([
       resolveDoi(value),
       resolveOpenAlexDoi(value),
-      resolveDataCiteDoi(value)
+      resolveDataCiteDoi(value),
+      zenodoId ? resolveZenodoRecord(zenodoId) : Promise.resolve(null)
     ])
     return [
+      ...(zenodo ? [{ provider: 'zenodo' as const, kind: zenodo.kind, item: zenodo.item, exact: true }] : []),
       ...(crossref ? [{ provider: 'crossref' as const, item: crossref, exact: true }] : []),
       ...(openalex ? [{ provider: 'openalex' as const, item: openalex, exact: true }] : []),
       ...(datacite ? [{ provider: 'datacite' as const, item: datacite, exact: true }] : [])
@@ -340,29 +345,30 @@ async function resolveHostUrl(rawUrl: string): Promise<RawCandidate[]> {
     return [legislationCandidate(catalogue)]
   }
 
-  const github = url.hostname === 'github.com' && url.pathname.match(/^\/([^/]+)\/([^/]+)\/releases(?:\/tag\/([^/]+))?/)
-  if (github) {
-    const [, owner, repo, tag] = github
-    const endpoint = tag
-      ? `https://api.github.com/repos/${owner}/${repo}/releases/tags/${encodeURIComponent(tag)}`
-      : `https://api.github.com/repos/${owner}/${repo}/releases/latest`
-    const data = await fetchJsonOrNull<{ name?: string; tag_name: string; published_at?: string; html_url: string; author?: { login?: string } }>(endpoint, { headers: { Accept: 'application/vnd.github+json' } })
-    if (!data) return []
-    return [{
-      provider: 'github',
-      kind: 'software_release',
-      exact: true,
-      item: {
-        id: `github-${owner}-${repo}-${data.tag_name}`,
-        type: 'software',
-        title: data.name ?? `${repo} ${data.tag_name}`,
-        author: literalAuthor(data.author?.login ?? owner),
-        publisher: 'GitHub',
-        version: data.tag_name,
-        URL: data.html_url,
-        issued: data.published_at ? { raw: data.published_at } : undefined
-      }
-    }]
+  const zenodoId = parseZenodoUrlOrDoi(rawUrl)
+  if (zenodoId) {
+    const record = await resolveZenodoRecord(zenodoId)
+    if (record) {
+      return [{
+        provider: 'zenodo',
+        kind: record.kind,
+        exact: true,
+        item: record.item
+      }]
+    }
+  }
+
+  const gh = parseGitHubUrl(rawUrl)
+  if (gh) {
+    const repo = await resolveGitHubRepository(gh.owner, gh.repo, gh.tag)
+    if (repo) {
+      return [{
+        provider: 'github',
+        kind: repo.kind,
+        exact: true,
+        item: repo.item
+      }]
+    }
   }
 
   return []
@@ -420,11 +426,23 @@ export async function lookupRaqimCandidates(request: RaqimLookupRequest): Promis
     if (ukAct) {
       raw.push(legislationCandidate(ukAct, true))
     }
-    const [registry, huggingFace] = await Promise.all([
+    const wantsGitHub =
+      request.item.type === 'software' ||
+      request.item.type === 'dataset' ||
+      request.item.type === 'webpage' ||
+      /\b(?:github|repo|dataset|model|weights|code|software|benchmark)\b/i.test(lookup.value)
+    const [registry, huggingFace, zenodo, github] = await Promise.all([
       titleRegistryCandidates(request.item, lookup.value),
-      searchHuggingFace(lookup.value)
+      searchHuggingFace(lookup.value),
+      searchZenodoRecords(lookup.value, 4),
+      wantsGitHub ? searchGitHubRepositories(lookup.value, 3) : Promise.resolve([])
     ])
-    raw.push(...registry, ...huggingFace)
+    raw.push(
+      ...registry,
+      ...huggingFace,
+      ...zenodo.map((z) => ({ provider: 'zenodo' as const, kind: z.kind, item: z.item })),
+      ...github.map((g) => ({ provider: 'github' as const, kind: g.kind, item: g.item }))
+    )
   } else {
     raw = await exactRegistryCandidates(lookup.kind, lookup.value)
   }

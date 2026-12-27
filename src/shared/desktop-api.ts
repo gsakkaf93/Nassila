@@ -25,6 +25,7 @@ export interface NativeExtractionBundle {
   bodyText?: string
   citationUtf16Spans?: [number, number][]
   outline?: IrOutlineItem[]
+  pageProvenance?: PageProvenanceSummary
 }
 
 export interface MaktabOcrStatus {
@@ -73,15 +74,39 @@ export interface AiRuntimeHardware {
   recommendedBackend: 'vulkan' | 'cpu' | string
 }
 
+export type AiComponentSource = 'managed' | 'linked' | 'missing'
+
+export interface AiLinkedPaths {
+  engineBin?: string | null
+  sanadModel?: string | null
+  embedModel?: string | null
+}
+
+export interface AiFolderScanResult {
+  root: string | null
+  engineBin: string | null
+  engineBackend: string | null
+  sanadModel: string | null
+  sanadBytes: number
+  embedModel: string | null
+  embedBytes: number
+}
+
 export interface AiRuntimeStatus {
   runtimeDir: string
   llamaVersion: string
   engineReady: boolean
   engineBackend: string | null
+  engineSource: AiComponentSource | string
+  enginePath: string | null
   sanadModelReady: boolean
   sanadModelBytes: number
+  sanadSource: AiComponentSource | string
+  sanadModelPath: string | null
   embedModelReady: boolean
   embedModelBytes: number
+  embedSource: AiComponentSource | string
+  embedModelPath: string | null
   sanadRunning: boolean
   sanadUrl: string | null
   embedRunning: boolean
@@ -104,6 +129,15 @@ export interface AiEnsureStartedResult {
 export interface PdfExtractOptions {
   ocrEnabled?: boolean
   useLayoutPack?: boolean
+  cacheSourceText?: boolean
+}
+
+export interface PageProvenanceSummary {
+  pageCount: number
+  digitalPages: number
+  ocrPages: number
+  lowConfidencePages: number[]
+  tier: 'embedded' | 'ocr' | 'hybrid' | string
 }
 
 export interface DesktopApi {
@@ -198,6 +232,10 @@ export interface DesktopApi {
   aiRuntimeEnsureStarted?: (needSanad: boolean, needEmbed: boolean) => Promise<AiEnsureStartedResult>
   aiRuntimeStop?: (service?: 'sanad' | 'embed' | 'all') => Promise<AiRuntimeStatus>
   aiRuntimeRemove?: (component: 'engine' | 'sanad_7b' | 'embed_gemma' | 'all') => Promise<AiRuntimeStatus>
+  aiRuntimePickAndLink?: (component: 'engine' | 'sanad_7b' | 'embed_gemma') => Promise<AiRuntimeStatus>
+  aiRuntimeScanFolder?: () => Promise<AiFolderScanResult>
+  aiRuntimeApplyLinks?: (links: AiLinkedPaths) => Promise<AiRuntimeStatus>
+  aiRuntimeUnlink?: (component: 'engine' | 'sanad_7b' | 'embed_gemma' | 'all') => Promise<AiRuntimeStatus>
   onAiDownloadProgress?: (callback: (progress: AiDownloadProgress) => void) => () => void
   setMenuLocale: (locale: 'en' | 'ar') => Promise<void>
   notifyShow: (payload: { title: string; body: string }) => Promise<{ shown: boolean }>

@@ -1,10 +1,10 @@
 # Nassila-Ouroboros Future
 
-**Date:** 2026-12-24 (roadmap re-sequenced to **3.0.0 Nassila Native** Tauri v2 + Rust migration next; 2.2.0 Sanad Arabic shipped 2026-12-19; original synthesis 2026-07-20)  
+**Date:** 2026-12-27 (**3.1.0 Masdar Auto + Bibliography Redesign** built natively on Tauri v2 + Rust `maktab-core`; 3.0.0–3.0.3 shipped 2026-12-25–26; original synthesis 2026-07-20)  
 **Scope:** Nassila (app) · NassilaT (training) · nassila-web (docs)  
 **Sources reviewed:** `NassilaT/training/OUROBOROS_OPERATOR_MAP.md`, `Nassila/docs/FEATURES-AND-TWEAKS.md`, `STATE.md`, `PRODUCT.md`, `OUROBOROS_CONTEXT.md`, `CHANGELOG.md`, engine/renderer code, field notes, website release train
 
-**App baseline:** **2.2.0** (Sanad Arabic, 2026-12-19; 2.1.2 Arabic localization & security hardening 2026-10-27; 2.1.1 Arabic OCR fidelity 2026-10-23; 2.1.0 Maktab Arabic 2026-09-18; 2.0.0 MaktabOCR + Shahid 2026-09-06). **Sanad model (Hub):** **7B FT-7L (`v131`)** (`QinEmPeRoR93/nassila-sanad-7b`, `inception42/Jais-3-7B`, bilingual EN + AR, SIGNED GO & published 2026-12-18; **`DKL-5.6G`** `5.60 GiB` recommended default for 8 GB+ VRAM, upgraded 2026-12-24). Legacy English-only 9B FT-6 superseded. **Next planned cut:** **3.0.0 Nassila Native** (Windows Tauri v2 + native Rust `maktab-core`, sub-50 MB installer; `Masdar Auto` moves to **3.1.0**). **Shahid deterministic LIVE in 2.0.0**. **IA:** loop vs bibliography only.
+**App baseline:** **3.1.0** (Masdar Auto + Bibliography Redesign, 2026-12-27; built on **3.0.0–3.0.3 Nassila Native**). **Sanad model (Hub):** **7B FT-7L (`v131`)** (`QinEmPeRoR93/nassila-sanad-7b`, `inception42/Jais-3-7B`, bilingual EN + AR, SIGNED GO & published 2026-12-18; **`DKL-5.6G`** `5.60 GiB` recommended default for 8 GB+ VRAM, upgraded 2026-12-24). Legacy English-only 9B FT-6 superseded. **Next planned cut:** **3.2.0 Tasnif Risk**. **Shahid deterministic LIVE in 2.0.0**. **IA:** loop vs bibliography only.
 
 ---
 
@@ -287,9 +287,9 @@ Suggested versions and worker-themed codenames. **Not dates, not public promises
 | **2.1.1** | **Arabic OCR fidelity** | **دقة OCR العربي** | Maktab | Per-line Arabic OCR order; legacy-encoded layers routed to OCR; Indra reads Arabic scans when downloaded, Paddle otherwise | **Shipped 2026-10-23** |
 | **2.1.2** | **Arabic localization & security hardening** | **تدقيق التعريب والتحصين الأمني** | Core / i18n | Comprehensive Arabic copy & CLDR 6-form plurals; 0 vulnerabilities; Electron 42; PDF.js 6; worker cleanup | **Shipped 2026-10-27** |
 | **2.2.0** | **Sanad Arabic** | **سند عربي** | Sanad | Native EN + AR L3 (`nassila-sanad-7b` FT-7L) + `llama.cpp` (`:8080`) | **Shipped 2026-12-19** |
-| **3.0.0** | **Nassila Native** | **ناسيلا الأصيلة** | Core / Maktab | Windows Tauri v2 desktop migration + native Rust `maktab-core` (DOCX, `hayro`, Waraqa ONNX OCR, EmbeddingGemma-2); sub-50 MB installer; keeps `src/renderer` + non-Maktab `src/engine` TS | Planned (Next) |
-| **3.1.0** | **Masdar Auto** | **مصدر آلي** | Masdar / Maktab | Auto cited-PDF ingest; library proxy prefixes; page provenance; Zenodo/GitHub *(on Tauri v2)* | Planned |
-| **3.2.0** | **Tasnif Risk** | **تصنيف المخاطر** | Tasnif | Retraction flags; preprint→version; citation-age / self-cite; predatory cadence | Planned |
+| **3.0.0** | **Nassila Native** | **ناسيلا الأصيلة** | Core / Maktab | Windows Tauri v2 desktop migration + native Rust `maktab-core` (DOCX, `hayro`, Waraqa ONNX OCR, EmbeddingGemma-2); sub-50 MB installer; keeps `src/renderer` + non-Maktab `src/engine` TS | **Shipped 2026-12-25** (3.0.1–3.0.3 shipped 2026-12-26) |
+| **3.1.0** | **Masdar Auto + Bibliography Redesign** | **مصدر آلي + إعادة تصميم المراجع** | Masdar / Raqim / Maktab | Redesigned one-click Bibliography Studio; auto cited-PDF ingest; library proxy prefixes; page provenance chips; Zenodo/GitHub Resolve; zero-copy local AI linking *(on Tauri v2)* | **Built 2026-12-27** |
+| **3.2.0** | **Tasnif Risk** | **تصنيف المخاطر** | Tasnif | Retraction flags; preprint→version; citation-age / self-cite; predatory cadence | Planned (Next) |
 | **3.3.0** | **Projects Ledger** | **سجل المشروع** | Loop / projects | Action log; New Session; autosave journal; first-run checklist | Planned |
 | **3.4.0** | **Ouroboros** | **أوروبوروس** | Loop | Closed repair→re-audit; crash recovery; signed installers & auto-update | Planned |
 | **3.5.0** | **Sharh Explain** | **شرح موسّع** | Sharh | `issue_explain` LLM facet + annotated evidence export | Planned — GPU |

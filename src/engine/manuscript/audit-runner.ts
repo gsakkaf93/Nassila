@@ -49,7 +49,9 @@ import {
   buildTrailFinding,
   type AuditTrailRecorder
 } from './audit-trail'
-import { fullTextFromOaPdfBytes } from './oa-pdf-grounding'
+import { fullTextFromOaPdfBytes, type OaPdfCoverage, type OaPdfSnippetSource } from './oa-pdf-grounding'
+import { looksLikeProxyLoginWall } from './library-proxy'
+import { collectOaPdfCandidates, type MasdarCandidateSource } from './masdar-auto'
 import {
   guardVerdictAgainstInjection,
   sanitizeSourceText,
@@ -101,12 +103,14 @@ export interface ManuscriptAuditServices {
   europePmcJats(pmcid: string, signal: AbortSignal): Promise<{ url: string; jatsXml: string }>
   unpaywall(doi: string, email: string | undefined, signal: AbortSignal): Promise<unknown>
   fetchOaUrl(url: string, signal: AbortSignal): Promise<{
+    url?: string
     kind: string
     text?: string
     pdfBytes?: ArrayBuffer
     blocked?: boolean
     status?: number
   }>
+  openalexOaLocations?(doi: string): Promise<{ pdfUrl?: string; oaUrl?: string; landingUrl?: string } | null>
   encryptionAvailable(): boolean
   llmChat(
     config: { baseUrl: string; model: string; presetId: string },
@@ -143,7 +147,12 @@ type ResolvedL3Source =
       text: string
       coverage: Extract<
         CitationFinding['l3Coverage'],
-        'full_text_oa_europe_pmc' | 'full_text_oa_unpaywall' | 'full_text_attached_pdf'
+        | 'full_text_oa_europe_pmc'
+        | 'full_text_oa_openalex'
+        | 'full_text_oa_arxiv'
+        | 'full_text_oa_unpaywall'
+        | 'full_text_library_proxy'
+        | 'full_text_attached_pdf'
       >
       snippetSource: EvidenceSnippet['source']
       url?: string
@@ -159,9 +168,10 @@ type ResolvedL3Source =
       url?: string
       retrievedAt: string
       extractionTier: Extract<NonNullable<CiteGroundingSite['sourceExtractionTier']>, 'registry_abstract'>
+      proxyAccessUrl?: string
       injectionFindings?: InjectionFinding[]
     }
-  | { kind: 'unavailable'; reason: string }
+  | { kind: 'unavailable'; reason: string; proxyAccessUrl?: string }
 
 interface PreparedAudit {
   bodyText: string
@@ -357,7 +367,8 @@ async function prepareAudit(request: ManuscriptAuditStartRequest, services: Manu
   const shell: Omit<AuditReport, 'findings' | 'generatedAt'> = {
     manuscript: {
       wordCount: request.rawText.split(/\s+/).filter(Boolean).length,
-      sourceFormat: request.manuscriptSourceFormat
+      sourceFormat: request.manuscriptSourceFormat,
+      ...(request.pageProvenance ? { pageProvenance: request.pageProvenance } : {})
     },
     template: {
       id: request.template.selectedId,
@@ -468,7 +479,7 @@ async function auditEntry(params: {
     : doiTitleConflict
       ? { kind: 'unavailable' as const, reason: 'Bibliography title does not match registry record for this DOI' }
       : await params.sourcePool.run(
-          () => resolveL3Source(canonical, request.unpaywallEmail, services, signal, params.auditTimestamp),
+          () => resolveL3Source(canonical, request, services, signal, params.auditTimestamp),
           signal
         )
 
@@ -540,6 +551,7 @@ async function auditEntry(params: {
     ],
     ...(shahidEvidence.length > 0 ? { shahidEvidence } : {}),
     greyTags: classifyGreyTags(entry.item),
+    ...(resolved.kind !== 'full_text' && resolved.proxyAccessUrl ? { proxyAccessUrl: resolved.proxyAccessUrl } : {}),
     userAction
   }
 }
@@ -610,9 +622,25 @@ async function resolveAttachedSource(
   }
 }
 
+function coverageAndSnippetForSource(source: MasdarCandidateSource): {
+  coverage: OaPdfCoverage
+  snippetSource: OaPdfSnippetSource
+} {
+  switch (source) {
+    case 'openalex':
+      return { coverage: 'full_text_oa_openalex', snippetSource: 'openalex' }
+    case 'arxiv':
+      return { coverage: 'full_text_oa_arxiv', snippetSource: 'arxiv' }
+    case 'library_proxy':
+      return { coverage: 'full_text_library_proxy', snippetSource: 'library_proxy' }
+    default:
+      return { coverage: 'full_text_oa_unpaywall', snippetSource: 'unpaywall' }
+  }
+}
+
 async function resolveL3Source(
   canonical: CanonicalItem,
-  unpaywallEmailRaw: string,
+  request: ManuscriptAuditStartRequest,
   services: ManuscriptAuditServices,
   signal: AbortSignal,
   retrievedAt: string
@@ -636,60 +664,77 @@ async function resolveL3Source(
     }
   }
 
-  if (canonical.DOI) {
-    try {
-      const email = unpaywallEmailRaw.trim() || undefined
-      if (!email) throw new Error('Unpaywall email not set')
-      const unpaywall = await retryTransient(
-        () => services.unpaywall(canonical.DOI!, email, signal),
-        signal
-      ) as {
-        is_oa?: boolean
-        best_oa_location?: {
-          url?: string | null
-          url_for_pdf?: string | null
-          url_for_landing_page?: string | null
-        } | null
-      }
-      const location = unpaywall.best_oa_location
-      const urls = [location?.url_for_pdf, location?.url, location?.url_for_landing_page]
-        .filter((url): url is string => typeof url === 'string' && url.trim().length > 0)
+  let primaryProxyUrl: string | undefined
+  const autoIngest = request.autoIngestCitedPdfs ?? true
+  if (autoIngest && (canonical.DOI || canonical.URL)) {
+    const { candidates, primaryProxyUrl: proxyUrl } = await collectOaPdfCandidates(canonical, {
+      unpaywallEmail: request.unpaywallEmail,
+      libraryProxyPrefixes: request.libraryProxyPrefixes,
+      signal,
+      fetchUnpaywall: services.unpaywall,
+      fetchOpenAlexOa: services.openalexOaLocations
+    })
+    primaryProxyUrl = proxyUrl
 
-      if (unpaywall.is_oa) {
-        for (const url of urls) {
-          const fetched = await retryTransient(async () => {
-            const result = await services.fetchOaUrl(url, signal)
-            if (result.status === 429 || result.status === 503) {
-              throw new TransientAuditError(result.status)
+    for (const candidate of candidates) {
+      try {
+        const fetched = await retryTransient(async () => {
+          const result = await services.fetchOaUrl(candidate.url, signal)
+          if (result.status === 429 || result.status === 503) {
+            throw new TransientAuditError(result.status)
+          }
+          return result
+        }, signal)
+        if (fetched.blocked) continue
+        const mapped = coverageAndSnippetForSource(candidate.source)
+        if (fetched.kind === 'pdf' && fetched.pdfBytes?.byteLength) {
+          try {
+            const extracted = await fullTextFromOaPdfBytes(
+              fetched.pdfBytes,
+              fetched.url ?? candidate.url,
+              undefined,
+              {
+                coverage: mapped.coverage,
+                snippetSource: mapped.snippetSource,
+                cacheSourceText: true
+              }
+            )
+            if (extracted) {
+              return {
+                ...extracted,
+                retrievedAt,
+                injectionFindings: scanSourceText(extracted.text)
+              }
             }
-            return result
-          }, signal)
-          if (fetched.blocked) continue
-          if (fetched.kind === 'pdf' && fetched.pdfBytes?.byteLength) {
-            try {
-              const extracted = await fullTextFromOaPdfBytes(fetched.pdfBytes, url)
-              if (extracted) return { ...extracted, retrievedAt }
-            } catch (error) {
-              if (isAbortError(error)) throw error
-            }
+          } catch (error) {
+            if (isAbortError(error)) throw error
+          }
+          continue
+        }
+        if (fetched.text?.trim()) {
+          const finalUrl = fetched.url ?? candidate.url
+          if (
+            (candidate.source === 'library_proxy' || fetched.status === 401 || fetched.status === 403) &&
+            looksLikeProxyLoginWall(fetched.text, finalUrl, fetched.status)
+          ) {
             continue
           }
-          if (fetched.text?.trim()) {
-            return {
-              kind: 'full_text',
-              text: stripXmlOrHtmlToText(fetched.text),
-              coverage: 'full_text_oa_unpaywall',
-              snippetSource: 'unpaywall',
-              url,
-              retrievedAt,
-              extractionTier: 'html_text',
-              injectionFindings: scanSourceText(fetched.text)
-            }
+          const stripped = stripXmlOrHtmlToText(fetched.text)
+          if (!stripped.trim()) continue
+          return {
+            kind: 'full_text',
+            text: stripped,
+            coverage: mapped.coverage,
+            snippetSource: mapped.snippetSource,
+            url: finalUrl,
+            retrievedAt,
+            extractionTier: 'html_text',
+            injectionFindings: scanSourceText(stripped)
           }
         }
+      } catch (error) {
+        if (isAbortError(error)) throw error
       }
-    } catch (error) {
-      if (isAbortError(error)) throw error
     }
   }
 
@@ -700,10 +745,15 @@ async function resolveL3Source(
       url: canonical.URL,
       retrievedAt,
       extractionTier: 'registry_abstract',
+      ...(primaryProxyUrl ? { proxyAccessUrl: primaryProxyUrl } : {}),
       injectionFindings: scanSourceText(canonical.abstract)
     }
   }
-  return { kind: 'unavailable', reason: 'No OA full text and no abstract available' }
+  return {
+    kind: 'unavailable',
+    reason: 'No OA full text and no abstract available',
+    ...(primaryProxyUrl ? { proxyAccessUrl: primaryProxyUrl } : {})
+  }
 }
 
 async function evaluateCiteSite(
@@ -1053,7 +1103,8 @@ function spansForEntry(key: string, mappings: CitationMapping[]): InTextSpan[] {
       start: mapping.citation.start,
       end: mapping.citation.end,
       raw: mapping.citation.raw,
-      locator: mapping.citation.locator
+      locator: mapping.citation.locator,
+      ...(mapping.citation.page !== undefined ? { page: mapping.citation.page } : {})
     }))
 }
 

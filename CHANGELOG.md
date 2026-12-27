@@ -8,6 +8,34 @@ All notable changes to **Nassila** are documented here.
 
 - **License changed from MIT to MITNC-1.1 (`LicenseRef-MITNC-1.1`).** Nassila is now source-available under the MIT + No Capture License: MIT-style terms for everyone except Excluded Parties (AI labs that restrict public research or VIP-gate frontier models). Copies obtained under MIT keep their MIT rights.
 
+## [3.1.0] — 2026-12-27 · Masdar Auto + Bibliography Redesign
+
+App version **3.1.0**. Pairs **Masdar Auto** (zero-config OA cited-PDF ingest, configurable HTTPS library proxy prefixes, `maktab-ir` page provenance chips, and Zenodo/GitHub Resolve) with a redesigned one-click **Bibliography Studio**, plus two fixes reported in **3.0.3**: full Nib-Ouroboros desktop/favicon icon parity and zero-copy linking/scanning of existing local AI models & `llama-server` binaries.
+
+### Added
+
+- **Existing Local AI Linking & Folder Auto-Scan (`ai_runtime.rs`, `ManagedAiPanel.tsx`):**
+  - Added **Scan existing folder…** and per-row **Locate file…** / **Change…** / **Unlink** controls so users who already have `llama-server.exe` (CUDA, Vulkan, or CPU) and `.gguf` weights (`*sanad*.gguf`, `embeddinggemma*.gguf`) can link them in place via `~/.nassila/ai-runtime/paths.json` with zero duplication.
+  - Validates GGUF magic headers and minimum sizes, auto-detects `cuda`/`vulkan`/`cpu` from sibling DLLs (setting `--n-gpu-layers 99` for CUDA/Vulkan and `current_dir` for DLL resolution), queries the latest `ggml-org/llama.cpp` release automatically on startup (with offline fallback), labels the model row cleanly as **Sanad 7B**, and guarantees **Unlink** / **Remove** never deletes original user files outside `~/.nassila/ai-runtime/`.
+- **Optimized Native Release Profile (`src-tauri/Cargo.toml`):**
+  - Added unwind-safe LTO + symbol stripping (`lto = true`, `codegen-units = 1`, `opt-level = "s"`, `strip = true`, keeping `opt-level = 3` on `hayro`/`image`/`ndarray`/`maktab-ocr`/`maktab-pdf`) and trimmed unused `tokio` features — shrinking the NSIS installer to **~8.98 MiB** and portable `.exe` to **~26.8 MiB** (smaller than `3.0.0`).
+- **Masdar Auto & Library Proxy Prefixes (`masdar-auto.ts`, `library-proxy.ts`, `oa-pdf-grounding.ts`, `SourceFetchSettings.tsx`):**
+  - Added zero-config OA PDF waterfall: Europe PMC JATS → OpenAlex OA PDFs → arXiv direct PDFs → Unpaywall (when email set) → configurable HTTPS institutional proxy prefixes (max 5, strict SSRF check, no embedded login webview).
+  - Detects HTTP `401`/`403` and SSO/login-wall HTML so login pages never feed into Sanad grounding; surfaces **Open via Library Proxy ↗** on closed/gated findings and caches extracted OA PDF text locally by SHA-256.
+- **Page Provenance Chips (`maktab_bridge.rs`, `ir-adapter.ts`, `LoopEditorPane.tsx`, `SharhLitePanel.tsx`, `LoopVerdictUi.tsx`, `LoopSourcesTable.tsx`):**
+  - Computes `PageProvenanceSummary` (digital vs. OCR pages, low-confidence page list, tier) in Rust and surfaces manuscript scan-coverage chips in the Loop footer and Sharh summary.
+  - Threads `MS p. N` onto citation sites and shows `Source p. N` + extraction tier chips (`PDF text`, `OCR`, `JATS XML`, `HTML`, `Abstract`) in both the Sources Table and Evidence Inspector.
+- **Zenodo + GitHub Resolve (`zenodo.ts`, `github.ts`, `raqim-resolve.ts`):**
+  - Added first-class Zenodo record/DOI/search resolution (`10.5281/zenodo.*`, `zenodo.org/records/*`) and full GitHub repository/release/`CITATION.cff` resolution with `Dataset`, `Model card`, and `Software release` classification (confirm-before-apply).
+- **Redesigned One-Click Bibliography Studio (`SmartCitationInput.tsx`, `StyleExportBar.tsx`, `RaqimWorkspace.tsx`, `OutputPanel.tsx`, `AppHeader.tsx`):**
+  - Replaces the permanent 50/50 split with a **Single Smart Input** (auto-detecting DOIs/PMIDs/PMCIDs/arXiv/ISBNs/URLs, BibTeX/RIS/CSL-JSON, or plain text), expandable bulk paste, and workspace-wide drag-and-drop.
+  - Adds a unified 1-click **Clean & Verify** pipeline (duplicates → autocorrect → missing DOIs → registry verify, preserving manual-only DOI↔title conflicts) and an always-visible **Style & Export Bar** with quick style chips, health filter pills, **Cards / Preview** toggle, and **Copy formatted**.
+
+### Fixed
+
+- **Desktop Icon & Favicon Parity (`scripts/rasterize-icon.mjs`, `src-tauri/nsis-hooks.nsh`, `src/renderer/index.html`, `AboutModal.tsx`):**
+  - Re-encoded `src-tauri/icons/icon.ico` with uncompressed 32-bit BGRA DIB/BMP frames for `16–128 px` (PNG for `256 px`), wired `<link rel="icon">` in `src/renderer/index.html`, added NSIS `SHChangeNotify` post-install icon cache refresh, removed the legacy blue `build/nassila-icon.svg`, synced `build/icon.{png,ico}`, and added the Nib-Ouroboros mark to **About Nassila**.
+
 ## [3.0.3] — 2026-12-26 · Zero-Setup Local AI & In-App Updates
 
 App version **3.0.3**. Makes local AI effortless for non-technical researchers with a Nassila-managed `llama.cpp` runtime (Dual-Process Split for Sanad 7B + EmbeddingGemma), adds Ed25519-signed in-app Windows updates for NSIS/MSI installs, and renders release notes in clean formatted Markdown inside **About Nassila**.

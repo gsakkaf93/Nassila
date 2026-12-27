@@ -22,7 +22,10 @@ function rotr(x: number, n: number): number {
 }
 
 export function sha256Hex(text: string): string {
-  const bytes = encoder.encode(text)
+  return sha256BytesHex(encoder.encode(text))
+}
+
+export function sha256BytesHex(bytes: Uint8Array): string {
   const bitLen = bytes.length * 8
   const paddedLen = Math.ceil((bytes.length + 9) / 64) * 64
   const padded = new Uint8Array(paddedLen)

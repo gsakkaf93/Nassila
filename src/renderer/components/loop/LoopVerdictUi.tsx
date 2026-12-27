@@ -24,8 +24,29 @@ export function sourceProviderKey(source: EvidenceSource | undefined): string {
       return 'loop.sourceProvider.pubmed'
     case 'openalex':
       return 'loop.sourceProvider.openalex'
+    case 'arxiv':
+      return 'loop.sourceProvider.arxiv'
+    case 'library_proxy':
+      return 'loop.sourceProvider.libraryProxy'
     default:
       return 'loop.sourceProvider.unknown'
+  }
+}
+
+function extractionTierKey(tier: CiteGroundingSite['sourceExtractionTier']): string | null {
+  switch (tier) {
+    case 'pdf_embedded_text':
+      return 'loop.provenance.tierPdfText'
+    case 'pdf_ocr':
+      return 'loop.provenance.tierOcr'
+    case 'jats_xml':
+      return 'loop.provenance.tierJats'
+    case 'html_text':
+      return 'loop.provenance.tierHtml'
+    case 'registry_abstract':
+      return 'loop.provenance.tierAbstract'
+    default:
+      return null
   }
 }
 
@@ -98,16 +119,24 @@ export function ExcerptBlock({ site }: { site: CiteGroundingSite }) {
     return <p className="mt-2 text-xs text-muted-foreground">{t('loop.noSourceExcerpt')}</p>
   }
 
+  const tierKey = extractionTierKey(site.sourceExtractionTier)
   return (
     <div className="mt-3">
-      <div className="flex flex-wrap items-baseline justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-xs font-medium text-foreground">{t('loop.sourceExcerptHeading')}</p>
-        <span className="inline-flex items-center gap-1.5 text-[10px] text-muted-foreground">
+        <div className="flex flex-wrap items-center gap-1.5 text-[10px] text-muted-foreground">
           <span>{t(sourceProviderKey(site.sourceExcerptSource))}</span>
-          {site.sourceExcerptLabel ? (
-            <span className="border-s border-border ps-1.5">{site.sourceExcerptLabel}</span>
+          {site.sourcePageHint ? (
+            <span className="rounded bg-surface px-1.5 py-0.5 font-mono text-[10px] text-foreground tabular-nums">
+              {t('loop.provenance.sourcePageChip', { pages: site.sourcePageHint })}
+            </span>
           ) : null}
-        </span>
+          {tierKey ? (
+            <span className="rounded bg-surface px-1.5 py-0.5 text-[10px] text-muted-foreground">
+              {t(tierKey)}
+            </span>
+          ) : null}
+        </div>
       </div>
       {site.sourceExcerptUrl ? (
         <a
@@ -120,7 +149,7 @@ export function ExcerptBlock({ site }: { site: CiteGroundingSite }) {
           <span className="truncate">{t('loop.sourceExcerptLink')}</span>
         </a>
       ) : null}
-      <p className="mt-1.5 whitespace-pre-wrap rounded border border-border/80 bg-surface-elevated px-2.5 py-2 text-xs leading-relaxed text-foreground">
+      <p className="mt-1.5 max-h-60 overflow-y-auto whitespace-pre-wrap break-words rounded border border-border/80 bg-surface-elevated px-2.5 py-2 text-xs leading-relaxed text-foreground">
         {site.sourceExcerpt}
       </p>
     </div>
@@ -141,7 +170,14 @@ export function SiteBlock({ site, index, defaultOpen }: { site: CiteGroundingSit
           <span className="min-w-0 text-xs font-medium text-foreground">
             {t('loop.siteLabel', { index: index + 1 })} — &ldquo;{site.inTextSpan.raw}&rdquo;
           </span>
-          <StatusPill verdict={site.passageVerdict} compact />
+          <div className="flex shrink-0 items-center gap-1.5">
+            {site.inTextSpan.page ? (
+              <span className="rounded bg-surface px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground tabular-nums">
+                {t('loop.provenance.msPageChip', { page: site.inTextSpan.page })}
+              </span>
+            ) : null}
+            <StatusPill verdict={site.passageVerdict} compact />
+          </div>
         </div>
         <p className="mt-0.5 text-[10px] text-muted-foreground tabular-nums">
           {t('loop.overlapHint', { pct: overlapPct, bucket: site.deterministicBucket })}

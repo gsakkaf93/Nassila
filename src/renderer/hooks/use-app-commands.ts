@@ -7,6 +7,7 @@ import type { NativeExtractionBundle } from '../../shared/desktop-api'
 import { exportReportJson, exportReportMarkdown } from '../../engine/audit/report'
 import { translatePdfImportWarnings } from '../utils/grounding-i18n'
 import { setAppLocale } from '../i18n/config'
+import { copyToClipboard } from '../utils/copy-to-clipboard'
 import { pushToast } from '../lib/notify'
 import { useCitationEngine } from './use-citation-engine'
 import { useCitationStore } from '../stores/citation-store'
@@ -55,7 +56,7 @@ export function useAppCommands() {
   const setReviewNotice = useManuscriptAuditStore((s) => s.setReviewNotice)
   const setManuscriptSourceFormat = useManuscriptAuditStore((s) => s.setManuscriptSourceFormat)
   const setAppSurface = useShellStore((s) => s.setAppSurface)
-  const { importFiles, exportCitations, runAutocorrect, findMissingDoi, refreshVerification } = useCitationEngine()
+  const { importFiles, exportCitations, runAutocorrect, cleanAndVerifyAll, findMissingDoi, refreshVerification } = useCitationEngine()
   const themeMode = useThemeStore((s) => s.mode)
   const setThemeMode = useThemeStore((s) => s.setMode)
 
@@ -270,6 +271,53 @@ export function useAppCommands() {
     return log
   }, [runAutocorrect, t])
 
+  const cleanAndVerify = useCallback(async () => {
+    const shell = useShellStore.getState()
+    shell.setBibliographyTask('clean-verify')
+    try {
+      const summary = await cleanAndVerifyAll((stage) => {
+        useShellStore.getState().setBibliographyTaskDetail(t(`bibliographyStudio.stage.${stage}`))
+      })
+      if (summary.total === 0) return summary
+      if (summary.offline) {
+        pushToast(
+          'info',
+          t('bibliographyStudio.cleanVerifyOfflineDone', {
+            fixes: summary.autocorrected,
+            duplicates: summary.duplicates
+          })
+        )
+      } else {
+        pushToast(
+          'success',
+          t('bibliographyStudio.cleanVerifyDone', {
+            verified: summary.verified,
+            fixes: summary.autocorrected,
+            dois: summary.doisFound,
+            mismatches: summary.mismatches
+          })
+        )
+      }
+      return summary
+    } catch (e) {
+      pushToast('error', t('notifications.verifyFailed', { message: (e as Error).message }))
+      return null
+    } finally {
+      const s = useShellStore.getState()
+      s.setBibliographyTask('idle')
+      s.setBibliographyTaskDetail('')
+    }
+  }, [cleanAndVerifyAll, t])
+
+  const copyFormattedBibliography = useCallback(async () => {
+    if (useCitationStore.getState().citations.length === 0) return false
+    const text = await exportCitations('plain-text')
+    const ok = await copyToClipboard(text)
+    if (ok) pushToast('success', t('bibliographyStudio.copiedFormatted'))
+    else pushToast('error', t('loop.copyEvidenceFailed'))
+    return ok
+  }, [exportCitations, t])
+
   const cycleTheme = useCallback(() => {
     const next: Record<ThemeMode, ThemeMode> = { system: 'light', light: 'dark', dark: 'system' }
     setThemeMode(next[themeMode])
@@ -354,6 +402,8 @@ export function useAppCommands() {
     importManuscriptFromPath,
     importReferences,
     runAutocorrect: runAutocorrectWithNotify,
+    cleanAndVerify,
+    copyFormattedBibliography,
     verifyReferences
   }
 }

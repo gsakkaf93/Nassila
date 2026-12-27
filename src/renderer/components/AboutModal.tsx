@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
 import type { AppUpdateCheckResult, AppUpdateProgress } from '../../shared/desktop-api'
 import i18n from '../i18n/config'
+import nassilaMarkUrl from '../assets/nassila-mark.png'
 import { Button } from './ui/button'
 import { SimpleMarkdown } from './ui/SimpleMarkdown'
 import { useShellStore } from '../stores/shell-store'
@@ -34,7 +35,7 @@ export default function AboutModal() {
       setUpdateResult(result)
     } catch (err) {
       setUpdateResult({
-        currentVersion: meta?.version ?? '3.0.3',
+        currentVersion: meta?.version ?? '3.1.0',
         latestVersion: null,
         updateAvailable: false,
         canAutoUpdate: false,
@@ -115,10 +116,20 @@ export default function AboutModal() {
         dir={i18n.language === 'ar' ? 'rtl' : 'ltr'}
         onClick={(e) => e.stopPropagation()}
       >
-        <h2 id="about-title" className="text-lg font-semibold text-foreground">
-          {t('about.title', { name: meta?.name ?? product })}
-        </h2>
-        <p className="mt-1 text-sm font-medium text-foreground">{t('about.subtitle')}</p>
+        <div className="flex items-center gap-3">
+          <img
+            src={nassilaMarkUrl}
+            alt=""
+            aria-hidden="true"
+            className="h-8 w-8 shrink-0 select-none rounded-lg"
+          />
+          <div className="min-w-0">
+            <h2 id="about-title" className="text-lg font-semibold leading-tight text-foreground">
+              {t('about.title', { name: meta?.name ?? product })}
+            </h2>
+            <p className="mt-0.5 text-sm font-medium text-foreground">{t('about.subtitle')}</p>
+          </div>
+        </div>
         <dl className="mt-4 space-y-1 text-xs text-muted-foreground">
           <div className="flex gap-2">
             <dt className="font-medium text-foreground">{t('about.versionLabel')}</dt>

@@ -4,6 +4,8 @@ import { LuX } from 'react-icons/lu'
 import { useCitationStore, type CitationStatus } from '../stores/citation-store'
 import { useShellStore } from '../stores/shell-store'
 import { requestConfirm } from '../stores/confirm-store'
+import { stripHtml } from '../../engine/shared/text'
+import { useAppCommands } from '../hooks/use-app-commands'
 import { useCitationEngine } from '../hooks/use-citation-engine'
 import { duplicateColors } from '../utils/duplicate-colors'
 import {
@@ -52,6 +54,9 @@ export default function OutputPanel() {
   const raqimListFilter = useShellStore((s) => s.raqimListFilter)
   const clearRaqimListFilter = useShellStore((s) => s.clearRaqimListFilter)
   const bibliographyTask = useShellStore((s) => s.bibliographyTask)
+  const bibliographyTaskDetail = useShellStore((s) => s.bibliographyTaskDetail)
+  const bibliographyViewMode = useShellStore((s) => s.bibliographyViewMode)
+  const formattedBibliography = useCitationStore((s) => s.formattedBibliography)
   const citations = useCitationStore((s) => s.citations)
   const selectedStyleId = useCitationStore((s) => s.selectedStyleId)
   const issues = useCitationStore((s) => s.issues)
@@ -63,22 +68,46 @@ export default function OutputPanel() {
   const deleteCitation = useCitationStore((s) => s.deleteCitation)
   const keepDuplicateCitation = useCitationStore((s) => s.keepDuplicateCitation)
   const { findMissingDoi } = useCitationEngine()
+  const { copyFormattedBibliography } = useAppCommands()
 
   useEffect(() => {
-    if (raqimListFilter) {
-      setListFilter(raqimListFilter)
-    }
+    setListFilter(raqimListFilter ?? 'all')
   }, [raqimListFilter])
 
   const onListFilterChange = (filter: OutputListFilter) => {
     setListFilter(filter)
-    if (raqimListFilter && filter !== raqimListFilter) {
+    if (filter === 'all') {
       clearRaqimListFilter()
+    } else {
+      useShellStore.setState({ raqimListFilter: filter })
     }
   }
 
-  const taskMessage = bibliographyTaskMessage(bibliographyTask, t, citations.length)
+  const baseTaskMessage = bibliographyTaskMessage(bibliographyTask, t, citations.length)
+  const taskMessage =
+    baseTaskMessage && bibliographyTaskDetail
+      ? `${baseTaskMessage} — ${bibliographyTaskDetail}`
+      : baseTaskMessage
   const listBusy = bibliographyTask !== 'idle'
+  const previewLines = useMemo(() => {
+    const raw = stripHtml(formattedBibliography)
+    if (raw) return raw.split(/\r?\n/).map((l) => l.trim()).filter(Boolean)
+    return citations.map((item, idx) => {
+      const authors = (item.author ?? [])
+        .map((a) => a.literal ?? [a.family, a.given].filter(Boolean).join(', '))
+        .filter(Boolean)
+        .join('; ')
+      const year = item.issued?.['date-parts']?.[0]?.[0]
+      const parts = [
+        authors,
+        year ? `(${year})` : '',
+        item.title ?? item.id,
+        item['container-title'] ?? '',
+        item.DOI ? `https://doi.org/${item.DOI}` : item.URL ?? ''
+      ].filter(Boolean)
+      return `${idx + 1}. ${parts.join('. ')}`
+    })
+  }, [citations, formattedBibliography])
 
   const STATUS_STYLES = useMemo(
     () =>
@@ -242,6 +271,35 @@ export default function OutputPanel() {
             <div className="text-center">
               <p className="text-sm font-medium text-foreground">{t('outputPanel.emptyTitle')}</p>
               <p className="mt-1 text-xs text-muted-foreground">{t('outputPanel.emptyHint')}</p>
+            </div>
+          </div>
+        ) : bibliographyViewMode === 'preview' ? (
+          <div className="mx-auto max-w-3xl space-y-4 rounded-xl border border-border bg-background p-6 shadow-sm">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3">
+              <div>
+                <h3 className="text-sm font-semibold text-foreground">
+                  {t('bibliographyStudio.previewTitle')}
+                </h3>
+                <p className="text-xs text-muted-foreground">
+                  {selectedStyleId
+                    ? t('toolbar.style', { id: selectedStyleId })
+                    : t('bibliographyStudio.previewFallbackStyle')}
+                </p>
+              </div>
+              <button
+                type="button"
+                className="rounded-lg border border-border bg-surface-elevated px-3 py-1.5 text-xs font-medium text-foreground hover:bg-accent"
+                onClick={() => void copyFormattedBibliography()}
+              >
+                {t('bibliographyStudio.copyFormatted')}
+              </button>
+            </div>
+            <div className="font-prose space-y-3 text-sm leading-7 text-foreground">
+              {previewLines.map((line, i) => (
+                <p key={i} dir="auto" className="ps-6 -indent-6">
+                  {line}
+                </p>
+              ))}
             </div>
           </div>
         ) : displayEntries.length === 0 ? (

@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import { NASSILA_MODEL_ARTIFACTS } from '../../shared/nassila-agent-tasks'
-import type { AuditReport, CitationFinding, UserAction } from '../../engine/manuscript/types'
+import type { AuditReport, CitationFinding, PageProvenanceSummary, UserAction } from '../../engine/manuscript/types'
 import type { DocumentIr, IrOutlineItem } from '../../engine/manuscript/ir-adapter'
 import type {
   ManuscriptAuditItemStage,
@@ -42,6 +42,8 @@ interface ManuscriptAuditState {
   embedEnabled: boolean
   embedBaseUrl: string
   unpaywallEmail: string
+  autoIngestCitedPdfs: boolean
+  libraryProxyPrefixes: string[]
   llmPrefsHydrated: boolean
   enhancedOcr: boolean
   manuscriptSourceFormat: 'docx' | 'pdf' | 'text' | null
@@ -50,6 +52,7 @@ interface ManuscriptAuditState {
   irBodyText: string | null
   irCitationSpans: [number, number][]
   irOutline: IrOutlineItem[]
+  irPageProvenance: PageProvenanceSummary | null
   irTextSignature: string | null
   /** When `bibliography`, audit uses Raqim store rows instead of re-parsing embedded refs. */
   auditReferenceSource: AuditReferenceSource
@@ -78,6 +81,8 @@ interface ManuscriptAuditState {
   setEmbedEnabled: (enabled: boolean) => void
   setEmbedBaseUrl: (url: string) => void
   setUnpaywallEmail: (email: string) => void
+  setAutoIngestCitedPdfs: (enabled: boolean) => void
+  setLibraryProxyPrefixes: (prefixes: string[]) => void
   setLlmPrefsHydrated: (hydrated: boolean) => void
   setEnhancedOcr: (enabled: boolean) => void
   setManuscriptSourceFormat: (format: 'docx' | 'pdf' | 'text' | null) => void
@@ -88,6 +93,7 @@ interface ManuscriptAuditState {
       bodyText?: string
       citationUtf16Spans?: [number, number][]
       outline?: IrOutlineItem[]
+      pageProvenance?: PageProvenanceSummary
     }
   ) => void
   setAuditReferenceSource: (source: AuditReferenceSource) => void
@@ -117,6 +123,8 @@ export const useManuscriptAuditStore = create<ManuscriptAuditState>((set, get) =
   embedEnabled: false,
   embedBaseUrl: DEFAULT_EMBED_BASE_URL,
   unpaywallEmail: '',
+  autoIngestCitedPdfs: true,
+  libraryProxyPrefixes: [],
   llmPrefsHydrated: false,
   enhancedOcr: true,
   manuscriptSourceFormat: null,
@@ -124,6 +132,7 @@ export const useManuscriptAuditStore = create<ManuscriptAuditState>((set, get) =
   irBodyText: null,
   irCitationSpans: [],
   irOutline: [],
+  irPageProvenance: null,
   irTextSignature: null,
   auditReferenceSource: 'manuscript',
 
@@ -254,6 +263,8 @@ export const useManuscriptAuditStore = create<ManuscriptAuditState>((set, get) =
   setEmbedEnabled: (embedEnabled) => set({ embedEnabled }),
   setEmbedBaseUrl: (embedBaseUrl) => set({ embedBaseUrl }),
   setUnpaywallEmail: (unpaywallEmail) => set({ unpaywallEmail }),
+  setAutoIngestCitedPdfs: (autoIngestCitedPdfs) => set({ autoIngestCitedPdfs }),
+  setLibraryProxyPrefixes: (libraryProxyPrefixes) => set({ libraryProxyPrefixes: libraryProxyPrefixes.slice(0, 5) }),
   setLlmPrefsHydrated: (llmPrefsHydrated) => set({ llmPrefsHydrated }),
   setEnhancedOcr: (enhancedOcr) => set({ enhancedOcr }),
   setManuscriptSourceFormat: (manuscriptSourceFormat) => set({ manuscriptSourceFormat }),
@@ -263,6 +274,7 @@ export const useManuscriptAuditStore = create<ManuscriptAuditState>((set, get) =
       irBodyText: bundle.bodyText ?? null,
       irCitationSpans: bundle.citationUtf16Spans ?? [],
       irOutline: bundle.outline ?? [],
+      irPageProvenance: bundle.pageProvenance ?? null,
       irTextSignature: signature
     }),
   setAuditReferenceSource: (auditReferenceSource) => set({ auditReferenceSource }),
@@ -289,6 +301,7 @@ export const useManuscriptAuditStore = create<ManuscriptAuditState>((set, get) =
       irBodyText: null,
       irCitationSpans: [],
       irOutline: [],
+      irPageProvenance: null,
       irTextSignature: null
     })
 }))

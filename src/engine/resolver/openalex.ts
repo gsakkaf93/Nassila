@@ -18,10 +18,17 @@ interface OpenAlexWork {
   primary_location?: {
     source?: { display_name?: string; issn_l?: string; host_organization_name?: string }
     landing_page_url?: string
+    pdf_url?: string | null
+    is_oa?: boolean
   }
+  best_oa_location?: {
+    pdf_url?: string | null
+    landing_page_url?: string | null
+    is_oa?: boolean
+  } | null
   biblio?: { volume?: string; issue?: string; first_page?: string; last_page?: string }
   host_venue?: { publisher?: string }
-  open_access?: { oa_url?: string }
+  open_access?: { is_oa?: boolean; oa_url?: string | null }
   abstract_inverted_index?: Record<string, number[]>
   ids?: { doi?: string; pmid?: string }
 }
@@ -89,6 +96,27 @@ export async function resolveOpenAlexDoi(doi: string): Promise<CslItem | null> {
   return data ? workToCsl(data) : null
 }
 
+/** Zero-config OpenAlex OA location lookup for Masdar Auto cited-PDF ingest. */
+export async function resolveOpenAlexOaLocations(
+  doi: string
+): Promise<{ pdfUrl?: string; oaUrl?: string; landingUrl?: string } | null> {
+  const cleaned = cleanDoi(doi)
+  if (!cleaned) return null
+  const data = await fetchJsonOrNull<OpenAlexWork>(
+    `${OPENALEX_API}/works/doi:${encodeURIComponent(cleaned)}?select=open_access,best_oa_location,primary_location&mailto=${MAILTO}`,
+    { headers: HEADERS }
+  )
+  if (!data) return null
+  const pdfUrl = data.best_oa_location?.pdf_url?.trim() || data.primary_location?.pdf_url?.trim() || undefined
+  const oaUrl = data.open_access?.is_oa ? data.open_access.oa_url?.trim() || undefined : undefined
+  const landingUrl =
+    data.best_oa_location?.landing_page_url?.trim() ||
+    (data.primary_location?.is_oa ? data.primary_location.landing_page_url?.trim() : undefined) ||
+    undefined
+  if (!pdfUrl && !oaUrl && !landingUrl) return null
+  return { pdfUrl, oaUrl, landingUrl }
+}
+
 export async function resolveOpenAlexPmid(pmid: string): Promise<CslItem | null> {
   const cleaned = pmid.replace(/\D/g, '')
   if (!/^\d+$/.test(cleaned)) return null
@@ -121,7 +149,7 @@ function workToCsl(work: OpenAlexWork): CslItem {
     abstract: reconstructAbstract(work.abstract_inverted_index),
     'container-title': source?.display_name,
     ISSN: source?.issn_l,
-    URL: work.primary_location?.landing_page_url ?? work.open_access?.oa_url,
+    URL: work.primary_location?.landing_page_url ?? work.open_access?.oa_url ?? undefined,
     publisher: work.host_venue?.publisher ?? source?.host_organization_name,
     volume: biblio?.volume,
     issue: biblio?.issue,

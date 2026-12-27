@@ -124,6 +124,23 @@ export default function SharhLitePanel({ report }: Props) {
             })}
           </p>
         ) : null}
+        {report.manuscript?.pageProvenance && report.manuscript.pageProvenance.pageCount > 0 ? (
+          <p className="text-xs text-muted-foreground tabular-nums">
+            {report.manuscript.pageProvenance.ocrPages > 0
+              ? t('loop.provenance.manuscriptPagesOcr', {
+                  total: report.manuscript.pageProvenance.pageCount,
+                  ocr: report.manuscript.pageProvenance.ocrPages
+                })
+              : t('loop.provenance.manuscriptPagesDigital', {
+                  total: report.manuscript.pageProvenance.pageCount
+                })}
+            {report.manuscript.pageProvenance.lowConfidencePages.length > 0
+              ? ` (${t('loop.provenance.lowConfidenceTooltip', {
+                  pages: report.manuscript.pageProvenance.lowConfidencePages.join(', ')
+                })})`
+              : ''}
+          </p>
+        ) : null}
         {summary.bibliographyDedupe &&
         (summary.bibliographyDedupe.mergedPairs > 0 ||
           summary.bibliographyDedupe.ambiguousCount > 0) ? (

@@ -1,6 +1,6 @@
 # Ouroboros loop state
 
-**Last updated:** 2026-12-26  
+**Last updated:** 2026-12-27  
 **Operator:** Nassila maintainer
 
 Read this at the start of every agent session. Update when focus, blockers, or ship gates change.
@@ -11,6 +11,8 @@ Read this at the start of every agent session. Update when focus, blockers, or s
 
 | Priority | Track | Status |
 |----------|-------|--------|
+| **P0** | **3.1.0 Masdar Auto + Bibliography Redesign** | **Implemented 2026-12-27** — zero-config OA PDF waterfall (OpenAlex/arXiv/Unpaywall) + HTTPS library proxy prefixes (SSO wall guard + browser link), `maktab-ir` page provenance chips (`MS p. N`, `Source p. N`, scan coverage), Zenodo & GitHub (`CITATION.cff`) Resolve, one-click Bibliography Studio redesign (Smart Input, Clean & Verify, Style & Export Bar, Formatted Preview), Nib-Ouroboros DIB ICO / favicon / NSIS cache-refresh parity, and zero-copy local AI model & engine linking/folder scan. |
+| **P0** | **3.0.3 Zero-Setup Local AI & In-App Updates** | **Shipped 2026-12-26** — managed `llama.cpp` runtime (Dual-Process Split), Ed25519 in-app updater, Markdown release notes. |
 | **P0** | **3.0.1 Native Stability & Audit Accuracy** | **Shipped 2026-12-26** — 28 bug fixes from full bug-hunt + 8-manuscript EN/AR live audit: Document Outline scroll/highlight, Tauri `async spawn_blocking` IPC, `maktab_load_source_artifact` allowlist hardening, Tauri v2 drag-drop, 2.x `%APPDATA%\Nassila` migration, `llm_chat` `/v1` + `temperature: 0.0`, external links in OS browser, `<sup>` affiliation & `(2022–2026)` / place-year guards, `6.2 References` / Elsevier `**References** [1]` / Arabic `لائحة المصادر والمراجع` headers, `E. coli` sentence-split fix, portaled `SanadStatusPill`, `Export .txt` fix, Arabic validation localization. |
 | **P0** | **3.0.0 Nassila Native** | **Shipped 2026-12-25** — Windows Tauri v2 shell + vendored in-process Rust `maktab-core` (`maktab-ir`, `maktab-docx`, `maktab-cite`, `maktab-pdf` + pure-Rust `hayro`, Apache-2.0 Waraqa `maktab-ocr` with ~25.8 MB Base pack & optional on-demand +171 MB Layout+Tables pack, optional local `Q8_0` EmbeddingGemma-2 HTTP commands), Editorial Studio UI redesign (`sloplint` `0/0/0`), built-in Check for Updates, `9.85 MiB` NSIS Setup / `14.31 MiB` MSI / `33.18 MiB` portable `.exe`. Electron & 279 legacy packages removed. |
 | **P0** | **2.2.0 Sanad Arabic** | **Shipped 2026-12-19** (GGUF upgraded 2026-12-24) — `nassila-sanad-7b` (`FT-7L / v131`, `inception42/Jais-3-7B`, bilingual EN + AR, SIGNED GO memo §8.27–§8.30; **`DKL-5.6G`** `5.60 GiB` recommended default & 8 GB VRAM tier replacing uncalibrated `Q6_K`/`Q5_K_M`/`Q4_K_M`; `Q8_0` max precision; `Q3_K_M` excluded), `llama.cpp` (`:8080`) preset + legacy auto-migration, `<ifm|think>` JSON repair + `max_tokens: 2048`, Path B rubric v2 + Arabic-Indic digit parity, Arabic i18n polish. |
@@ -26,7 +28,7 @@ Read this at the start of every agent session. Update when focus, blockers, or s
 | **P1** | Infrastructure hygiene | Windows CI packaging job, dead-code cleanup, agent rule refresh |
 | **P1∥** | NassilaT corpus / eval | Tier 3 gates completed; Docling clean holdout 419 claims / 175 DOIs; retrieval 100/100 DOIs; E2E 32 manuscripts; Shahid multimodal 150 pilot + 210 holdout; Sanad Hub = **7B FT-7L** (`nassila-sanad-7b`, `v131`, EN + AR; `9B FT-6` superseded) |
 
-**Latest app:** **3.0.1** (Native Stability & Audit Accuracy) — shipped 2026-12-26 (built on 3.0.0 Nassila Native). **Next planned:** **3.1.0 Masdar Auto** (auto cited-PDF ingest, configurable library proxy prefixes, page provenance chips, Zenodo/GitHub Resolve, **and** a reworked 1-click Bibliography Studio flow).
+**Latest app:** **3.1.0** (Masdar Auto + Bibliography Redesign) — built 2026-12-27 (on Tauri v2 + Rust `maktab-core` with optimized LTO release profile, ~8.98 MiB NSIS installer). **Next planned:** **3.2.0 Tasnif Risk** (retraction/correction flags, preprint→published version, predatory cadence).
 
 **2.2.0 gate (2026-12-18):** **SIGNED GO** — NassilaT `training/EVAL_GONOGO_FT7_MEMO.md` §8.27–§8.28 (`FT-7L / v131` on `inception42/Jais-3-7B`, 10/10 Arabic §8.12.3 bars across 3 seeds on unburned `ar_blind_v3` and improved English across all 4 suites vs FT-6).
 
@@ -106,7 +108,7 @@ Read this at the start of every agent session. Update when focus, blockers, or s
 
 **Locked train:** 1.4.0 Raqim Statute → 1.5.0 Raqim Web → **1.6.0 Maktab Loop** (shipped) → **1.7.0 Integrity Bundle** (shipped) → **1.8.0 Sanad 9B** (shipped; Shahid **not** included) → (**FT-6 Hub-only**, no 1.9.0 installer) → **1.10.0 Masdar Papers** (shipped) → **1.10.1 Packaged network parity** (shipped) → **2.0.0 MaktabOCR + Shahid** (shipped 2026-09-06) → **2.1.0 Maktab Arabic** (shipped 2026-09-18) → **2.1.1 Arabic OCR fidelity** (shipped 2026-10-23) → **2.1.2 Arabic localization & security hardening** (shipped 2026-10-27) → **2.2.0 Sanad Arabic** (shipped 2026-12-19) → **3.0.0 Nassila Native** (shipped 2026-12-25)
 
-**Next map:** **3.1.0 Masdar Auto** → **3.2.0 Tasnif Risk** → **3.3.0–5.0.0** — see `docs/Nassila-Ouroboros-Future.md` §5. Merged GGUF is a **5.0.0 non-goal**; M01/Md01 stay gated.
+**Next map:** **3.2.0 Tasnif Risk** → **3.3.0 Projects Ledger** → **3.4.0–5.0.0** — see `docs/Nassila-Ouroboros-Future.md` §5. Merged GGUF is a **5.0.0 non-goal**; M01/Md01 stay gated.
 
 ---
 

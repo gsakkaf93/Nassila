@@ -10,6 +10,7 @@ export type RaqimCandidateProvider =
   | 'huggingface'
   | 'kaggle'
   | 'github'
+  | 'zenodo'
   | 'eli'
   | 'us_federal'
   | 'uk_legislation'

@@ -38,6 +38,16 @@ pub struct IrOutlineItem {
     pub role: SemanticRole,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PageProvenanceSummary {
+    pub page_count: usize,
+    pub digital_pages: usize,
+    pub ocr_pages: usize,
+    pub low_confidence_pages: Vec<u32>,
+    pub tier: String,
+}
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct NativeExtractionBundle {
@@ -46,6 +56,7 @@ pub struct NativeExtractionBundle {
     pub body_text: String,
     pub citation_utf16_spans: Vec<(usize, usize)>,
     pub outline: Vec<IrOutlineItem>,
+    pub page_provenance: PageProvenanceSummary,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -211,16 +222,70 @@ fn compute_outline_from_ir(doc: &DocumentIr, legacy_text: &str) -> Vec<IrOutline
     out
 }
 
+pub fn compute_page_provenance(doc: &DocumentIr, legacy_page_count: usize) -> PageProvenanceSummary {
+    use std::collections::BTreeSet;
+    let mut ocr_set: BTreeSet<u32> = BTreeSet::new();
+    let mut digital_set: BTreeSet<u32> = BTreeSet::new();
+    let mut low_conf_set: BTreeSet<u32> = BTreeSet::new();
+    let mut max_page = 0u32;
+
+    for block in &doc.blocks {
+        let p = block.page.unwrap_or(1);
+        if p > max_page {
+            max_page = p;
+        }
+        let is_ocr = matches!(block.provenance, Provenance::WaraqaOcr | Provenance::LatinOcr);
+        if is_ocr {
+            ocr_set.insert(p);
+        } else {
+            digital_set.insert(p);
+        }
+        if let Some(conf) = block.confidence
+            && conf < 0.70
+        {
+            low_conf_set.insert(p);
+        }
+    }
+
+    let page_count = legacy_page_count.max(max_page as usize);
+    let ocr_pages = ocr_set.len();
+    // Pages that have any OCR block are counted under ocr_pages; remaining pages are digital.
+    let digital_only_count = digital_set.difference(&ocr_set).count();
+    let digital_pages = if page_count > ocr_pages {
+        digital_only_count.max(page_count.saturating_sub(ocr_pages))
+    } else {
+        digital_only_count
+    };
+    let tier = if ocr_pages == 0 {
+        "embedded"
+    } else if digital_pages == 0 {
+        "ocr"
+    } else {
+        "hybrid"
+    }
+    .to_owned();
+
+    PageProvenanceSummary {
+        page_count,
+        digital_pages,
+        ocr_pages,
+        low_confidence_pages: low_conf_set.into_iter().collect(),
+        tier,
+    }
+}
+
 pub fn build_bundle_from_ir(doc: DocumentIr) -> NativeExtractionBundle {
     let legacy = doc.to_legacy_view();
     let (body_text, citation_utf16_spans) = compute_body_text_and_spans(&doc);
     let outline = compute_outline_from_ir(&doc, &legacy.text);
+    let page_provenance = compute_page_provenance(&doc, legacy.page_count);
     NativeExtractionBundle {
         legacy,
         ir: doc,
         body_text,
         citation_utf16_spans,
         outline,
+        page_provenance,
     }
 }
 
@@ -366,12 +431,46 @@ pub async fn maktab_extract_pdf_bytes(
     bytes: Vec<u8>,
     ocr_enabled: Option<bool>,
     use_layout_pack: Option<bool>,
+    cache_source_text: Option<bool>,
 ) -> Result<NativeExtractionBundle, String> {
     let ocr = ocr_enabled.unwrap_or(true);
     let layout = use_layout_pack.unwrap_or(true);
-    tauri::async_runtime::spawn_blocking(move || build_pdf_bundle(&bytes, ocr, layout))
-        .await
-        .map_err(|e| format!("PDF extraction task failed: {e}"))?
+    let cache = cache_source_text.unwrap_or(false);
+    tauri::async_runtime::spawn_blocking(move || {
+        let sha256 = if cache { Some(sha256_hex(&bytes)) } else { None };
+        let bundle = build_pdf_bundle(&bytes, ocr, layout)?;
+        if let Some(hash) = sha256
+            && !bundle.legacy.text.trim().is_empty()
+            && let Ok(cache_dir) = source_cache_dir()
+        {
+            let text_path = cache_dir.join(format!("{hash}.txt"));
+            let meta_path = cache_dir.join(format!("{hash}.meta.json"));
+            if !text_path.exists() {
+                let _ = fs::write(&text_path, bundle.legacy.text.as_bytes());
+            }
+            if !meta_path.exists() {
+                let artifact = SourceArtifact {
+                    path: format!("oa-cache:{hash}"),
+                    source_hash: format!("sha256:{hash}"),
+                    extracted_text_cache_key: format!("source-pdf:{hash}"),
+                    sha256: hash,
+                    size: bytes.len() as u64,
+                    tier: bundle.legacy.tier,
+                    languages: bundle.legacy.languages.clone(),
+                    warnings: bundle.legacy.warnings.clone(),
+                    page_count: bundle.legacy.page_count,
+                    page_boundaries: bundle.legacy.page_boundaries.clone(),
+                    attached_at: Utc::now().to_rfc3339(),
+                };
+                if let Ok(json) = serde_json::to_string_pretty(&artifact) {
+                    let _ = fs::write(&meta_path, json);
+                }
+            }
+        }
+        Ok(bundle)
+    })
+    .await
+    .map_err(|e| format!("PDF extraction task failed: {e}"))?
 }
 
 #[tauri::command]
@@ -922,5 +1021,45 @@ mod tests {
             String::from_utf16(&legacy_u16[first.utf16_offset..first.utf16_offset + first.utf16_length])
                 .expect("valid utf16 heading");
         assert_eq!(sliced_heading, first.label);
+    }
+
+    #[test]
+    fn page_provenance_distinguishes_embedded_hybrid_and_low_confidence() {
+        let mut doc = DocumentIr::new(SourceFormat::Pdf, "0".repeat(64));
+        doc.blocks.push(BlockIr {
+            id: 0,
+            page: Some(1),
+            kind: BlockKind::Paragraph,
+            role: SemanticRole::Unknown,
+            text: "Digital intro".to_owned(),
+            spans: Vec::new(),
+            bbox: None,
+            provenance: Provenance::PdfDigital,
+            confidence: None,
+            rtl: false,
+        });
+        let emb = compute_page_provenance(&doc, 1);
+        assert_eq!(emb.tier, "embedded");
+        assert_eq!(emb.digital_pages, 1);
+        assert_eq!(emb.ocr_pages, 0);
+        assert!(emb.low_confidence_pages.is_empty());
+
+        doc.blocks.push(BlockIr {
+            id: 1,
+            page: Some(2),
+            kind: BlockKind::Paragraph,
+            role: SemanticRole::Unknown,
+            text: "Scanned body".to_owned(),
+            spans: Vec::new(),
+            bbox: None,
+            provenance: Provenance::WaraqaOcr,
+            confidence: Some(0.58),
+            rtl: true,
+        });
+        let hyb = compute_page_provenance(&doc, 2);
+        assert_eq!(hyb.tier, "hybrid");
+        assert_eq!(hyb.digital_pages, 1);
+        assert_eq!(hyb.ocr_pages, 1);
+        assert_eq!(hyb.low_confidence_pages, vec![2]);
     }
 }

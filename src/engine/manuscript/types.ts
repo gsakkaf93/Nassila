@@ -12,7 +12,10 @@ export type LayerVerdict =
 
 export type L3Coverage =
   | 'full_text_oa_europe_pmc'
+  | 'full_text_oa_openalex'
+  | 'full_text_oa_arxiv'
   | 'full_text_oa_unpaywall'
+  | 'full_text_library_proxy'
   | 'full_text_attached_pdf'
   | 'abstract_only_closed'
   | 'unavailable'
@@ -36,8 +39,10 @@ export type EvidenceSource =
   | 'datacite'
   | 'pubmed'
   | 'openalex'
+  | 'arxiv'
   | 'europe_pmc'
   | 'unpaywall'
+  | 'library_proxy'
   | 'local_pdf'
   | 'abstract'
 
@@ -52,6 +57,7 @@ export interface InTextSpan {
   end: number
   raw: string
   locator?: string
+  page?: number
 }
 
 export interface AmbiguityInfo {
@@ -131,6 +137,8 @@ export interface CitationFinding {
   shahidEvidence?: ShahidEvidence[]
   greyTags: GreyTag[]
   ambiguity?: AmbiguityInfo
+  /** Institutional library proxy URL when a configured prefix hit an SSO gate or paywall. */
+  proxyAccessUrl?: string
   userAction: UserAction
 }
 
@@ -155,10 +163,19 @@ export interface AuditReportSources {
   url: string
 }
 
+export interface PageProvenanceSummary {
+  pageCount: number
+  digitalPages: number
+  ocrPages: number
+  lowConfidencePages: number[]
+  tier: 'embedded' | 'ocr' | 'hybrid' | string
+}
+
 export interface AuditManuscriptInfo {
   title?: string
   wordCount: number
   sourceFormat: 'docx' | 'pdf' | 'paste'
+  pageProvenance?: PageProvenanceSummary
 }
 
 export interface AuditGroundingInfo {

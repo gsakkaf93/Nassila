@@ -66,8 +66,14 @@ function coverageLabelKey(coverage: string): string {
   switch (coverage) {
     case 'full_text_oa_europe_pmc':
       return 'loop.coverage.fullTextEpmc'
+    case 'full_text_oa_openalex':
+      return 'loop.coverage.fullTextOpenAlex'
+    case 'full_text_oa_arxiv':
+      return 'loop.coverage.fullTextArxiv'
     case 'full_text_oa_unpaywall':
       return 'loop.coverage.fullTextOa'
+    case 'full_text_library_proxy':
+      return 'loop.coverage.fullTextProxy'
     case 'full_text_attached_pdf':
       return 'loop.pdfAttached'
     case 'abstract_only_closed':
@@ -75,6 +81,21 @@ function coverageLabelKey(coverage: string): string {
     default:
       return 'loop.coverage.unavailable'
   }
+}
+
+function summarizeSourcePages(sites?: Array<{ sourcePageHint?: string }>): string | null {
+  if (!sites?.length) return null
+  const seen = new Set<string>()
+  const pages: string[] = []
+  for (const s of sites) {
+    const hint = s.sourcePageHint?.trim()
+    if (!hint || seen.has(hint)) continue
+    seen.add(hint)
+    pages.push(hint)
+  }
+  if (pages.length === 0) return null
+  if (pages.length <= 3) return pages.join(', ')
+  return `${pages.slice(0, 3).join(', ')} +${pages.length - 3}`
 }
 
 /**
@@ -450,9 +471,21 @@ export default function LoopSourcesTable({
                     </div>
                   </td>
                   <td className="hidden px-3 py-3 align-middle md:table-cell">
-                    <span className="inline-flex rounded-md bg-surface px-2 py-0.5 text-xs text-muted-foreground">
-                      {t(coverageLabelKey(f.l3Coverage))}
-                    </span>
+                    {(() => {
+                      const pageSummary = summarizeSourcePages(f.citeSites)
+                      return (
+                        <div className="flex flex-wrap items-center gap-1">
+                          <span className="inline-flex rounded-md bg-surface px-2 py-0.5 text-xs text-muted-foreground">
+                            {t(coverageLabelKey(f.l3Coverage))}
+                          </span>
+                          {pageSummary ? (
+                            <span className="inline-flex rounded-md bg-surface px-1.5 py-0.5 font-mono text-[10px] text-foreground tabular-nums">
+                              {pageSummary}
+                            </span>
+                          ) : null}
+                        </div>
+                      )
+                    })()}
                   </td>
                   <td className="whitespace-nowrap px-5 py-3 text-end align-middle font-mono text-xs font-semibold tabular-nums">
                     {claimRows.length > 0 ? `${supported} / ${claimRows.length}` : '—'}
