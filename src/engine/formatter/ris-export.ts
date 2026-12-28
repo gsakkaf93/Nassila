@@ -116,15 +116,16 @@ export function formatRis(items: CslItem[]): string {
     const issue = cleanString(item.issue)
     if (issue) lines.push(`IS  - ${issue}`)
 
-    // Pages
-    const page = cleanString(item.page)
+    // RIS imports with SP alone can carry the value in CSL's page-first.
+    const page = cleanString(item.page) ?? cleanString(item['page-first'])
     if (page) {
-      const parts = page.split(/[-–—]/).map((p) => p.trim())
-      if (parts.length >= 2 && parts[0] && parts[1]) {
+      const parts = page.split(/--|[-–—]/).map((p) => p.trim())
+      if (parts.length === 2 && parts[0] && parts[1] && !/[,;]/.test(page)) {
         lines.push(`SP  - ${parts[0]}`)
         lines.push(`EP  - ${parts[1]}`)
-      } else if (parts[0]) {
-        lines.push(`SP  - ${parts[0]}`)
+      } else {
+        // Keep single pages and compound ranges intact in one field.
+        lines.push(`SP  - ${page}`)
       }
     }
 
