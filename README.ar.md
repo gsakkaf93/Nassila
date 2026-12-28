@@ -17,15 +17,27 @@
 
 | | |
 |---|---|
-| **التنزيل (Windows)** | [**v3.1.0**](https://github.com/gsakkaf93/Nassila/releases/tag/v3.1.0) · [أحدث إصدار](https://github.com/gsakkaf93/Nassila/releases/latest) |
+| **التنزيل (Windows)** | [**v3.1.1**](https://github.com/gsakkaf93/Nassila/releases/tag/v3.1.1) · [أحدث إصدار](https://github.com/gsakkaf93/Nassila/releases/latest) |
 | **نموذج سند (Hugging Face)** | [`nassila-sanad-7b`](https://huggingface.co/QinEmPeRoR93/nassila-sanad-7b) (**FT-7L** / v131 — ثنائي اللغة بالعربية والإنجليزية؛ يُوصى بـ `DKL-5.6G` افتراضيًا لبطاقات 8 جيجابايت VRAM فأكثر) — دليل الإعداد على [الموقع](https://nassila-web.vercel.app/ar/docs/sanad-setup) |
 | **الموقع والتوثيق** | [nassila-web.vercel.app/ar](https://nassila-web.vercel.app/ar) — [دليل الاستخدام](https://nassila-web.vercel.app/ar/docs/how-to) · [الدليل الكامل](https://nassila-web.vercel.app/ar/docs/user-guide) · [سجل التغييرات](https://nassila-web.vercel.app/ar/changelog) |
 | **الوثائق داخل المستودع** | [How-to guide](docs/HOW_TO_GUIDE.md) · [User guide](docs/USER_GUIDE.md) · [Brand](docs/BRAND.md) · [Changelog](CHANGELOG.md) |
 | **الترخيص** | [MITNC-1.1](LICENSE) · متاح المصدر |
 
-> للمستخدمين: نزّل المثبّت من صفحة **Releases** ([**v3.1.0**](https://github.com/gsakkaf93/Nassila/releases/tag/v3.1.0)) أو من [**الموقع الرسمي**](https://nassila-web.vercel.app/ar). للمطوّرين: انسخ المستودع واطّلع على خطوات التشغيل أدناه.
+> للمستخدمين: نزّل المثبّت من صفحة **Releases** ([**v3.1.1**](https://github.com/gsakkaf93/Nassila/releases/tag/v3.1.1)) أو من [**الموقع الرسمي**](https://nassila-web.vercel.app/ar). للمطوّرين: انسخ المستودع واطّلع على خطوات التشغيل أدناه.
+
+## عرض مرئي سريع (60 ثانية)
+
+[![شاهد العرض المرئي لناسيلا 3.1](docs/media/showreel-poster.jpg)](https://nassila-web.vercel.app/media/showreel.mp4)
+
+<p align="center">
+  <a href="https://nassila-web.vercel.app/media/showreel.mp4"><strong>▶ شاهد العرض المرئي بدقة 1080p مع الصوت</strong></a> · <a href="docs/media/showreel.mp4">ملف MP4 في المستودع</a>
+</p>
 
 اسم **ناسيلا** اسم مبتكر مستلهم من فكرة **السَّنَد** (سند): سلسلة توثيقية واضحة تصل ما تكتبه بمصدره الأصيل.
+
+## الجديد في v3.1.1 — إصلاح نطاقات الصفحات في تصدير RIS
+
+- **الحفاظ على نطاقات الصفحات والصفحات المفردة عند تصدير RIS ([#1](https://github.com/gsakkaf93/Nassila/issues/1)، [PR #2](https://github.com/gsakkaf93/Nassila/pull/2)):** دعم نطاقات BibTeX ذات الشرطتين (`--`) إلى جانب `-` و`–` و`—`، والحفاظ على الصفحات المفردة وقوائم الصفحات المركّبة (`10-12, 16-18` و`11-12; 16`) دون بتر في `SP`، والرجوع إلى `page-first` لضمان بقاء سجلات `SP` المنفردة عند إعادة التصدير. شكر خاص للمساهم **[@AlanQiang0418](https://github.com/AlanQiang0418)** على الإبلاغ عن المشكلة وتقديم الإصلاح المختبَر!
 
 ## الجديد في v3.1.0 — مصدر آلي + إعادة تصميم المراجع
 

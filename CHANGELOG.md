@@ -8,6 +8,22 @@ All notable changes to **Nassila** are documented here.
 
 - **License changed from MIT to MITNC-1.1 (`LicenseRef-MITNC-1.1`).** Nassila is now source-available under the MIT + No Capture License: MIT-style terms for everyone except Excluded Parties (AI labs that restrict public research or VIP-gate frontier models). Copies obtained under MIT keep their MIT rights.
 
+## [3.1.1] — 2026-12-28 · RIS Export Page-Range Fix
+
+App version **3.1.1**. Fixes RIS page-range and single-page export handling, plus adds the 60-second Nassila 3.1 feature showcase video.
+
+### Fixed
+
+- **RIS Export Page Ranges & Single-Page Records (`src/engine/formatter/ris-export.ts`, `tests/unit/ris-export.test.ts`, [#1](https://github.com/gsakkaf93/Nassila/issues/1), [PR #2](https://github.com/gsakkaf93/Nassila/pull/2)):**
+  - Split only simple two-part ranges across `-`, `--` (BibTeX double-hyphen), `–`, and `—` when emitting `SP`/`EP`.
+  - Keep single pages and compound page lists (e.g. `10-12, 16-18`, `11-12; 16`) intact in `SP` instead of truncating.
+  - Fall back to CSL `page-first` when `page` is absent so standalone `SP` records survive RIS round-trip export.
+  - Added regression and round-trip unit tests in `tests/unit/ris-export.test.ts`.
+
+### Acknowledgements
+
+- Special thanks to **[@AlanQiang0418](https://github.com/AlanQiang0418)** for reporting [#1](https://github.com/gsakkaf93/Nassila/issues/1) and contributing the tested fix!
+
 ## [3.1.0] — 2026-12-27 · Masdar Auto + Bibliography Redesign
 
 App version **3.1.0**. Pairs **Masdar Auto** (zero-config OA cited-PDF ingest, configurable HTTPS library proxy prefixes, `maktab-ir` page provenance chips, and Zenodo/GitHub Resolve) with a redesigned one-click **Bibliography Studio**, plus two fixes reported in **3.0.3**: full Nib-Ouroboros desktop/favicon icon parity and zero-copy linking/scanning of existing local AI models & `llama-server` binaries.
