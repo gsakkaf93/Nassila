@@ -27,11 +27,7 @@
 
 ## عرض مرئي سريع (60 ثانية)
 
-[![شاهد العرض المرئي لناسيلا 3.1](docs/media/showreel-poster.jpg)](https://nassila-web.vercel.app/media/showreel.mp4)
-
-<p align="center">
-  <a href="https://nassila-web.vercel.app/media/showreel.mp4"><strong>▶ شاهد العرض المرئي بدقة 1080p مع الصوت</strong></a> · <a href="docs/media/showreel.mp4">ملف MP4 في المستودع</a>
-</p>
+https://github.com/user-attachments/assets/a7ac978f-c987-4cba-9f81-5429507c8f0b
 
 اسم **ناسيلا** اسم مبتكر مستلهم من فكرة **السَّنَد** (سند): سلسلة توثيقية واضحة تصل ما تكتبه بمصدره الأصيل.
 

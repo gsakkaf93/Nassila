@@ -25,11 +25,7 @@ Import or paste your bibliography, fix common errors, verify rows against Crossr
 
 ## 60-Second Feature Showcase
 
-[![Watch Nassila 3.1 60-Second Showcase](docs/media/showreel-poster.jpg)](https://nassila-web.vercel.app/media/showreel.mp4)
-
-<p align="center">
-  <a href="https://nassila-web.vercel.app/media/showreel.mp4"><strong>▶ Watch the 60-second showcase (1080p with audio)</strong></a> · <a href="docs/media/showreel.mp4">Repository MP4</a>
-</p>
+https://github.com/user-attachments/assets/a7ac978f-c987-4cba-9f81-5429507c8f0b
 
 The name **Nassila** is coined, inspired by the idea of a **sanad** (سند): a clear chain from what you write to where it came from.
 
