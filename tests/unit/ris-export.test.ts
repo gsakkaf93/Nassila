@@ -58,6 +58,30 @@ describe('RIS Exporter', () => {
     expect(risText).toContain('CY  - Geneva')
   })
 
+  it.each(['-', '--', '–', '—'])('exports both ends of a page range separated by %s', async (separator) => {
+    const ris = formatRis([{ id: 'range', type: 'article-journal', title: 'Page test', page: `S12 ${separator} S18` }])
+    expect(ris).toContain('SP  - S12\nEP  - S18\n')
+    const result = await parseRis(ris)
+    expect(result.errors).toHaveLength(0)
+    expect(formatRis(result.items)).toContain('SP  - S12\nEP  - S18\n')
+  })
+
+  it('uses page-first only when page is missing', () => {
+    const item: CslItem = { id: 'single', type: 'article-journal', 'page-first': '42' }
+    expect(formatRis([item])).toContain('SP  - 42\n')
+    expect(formatRis([{ ...item, page: '42--45' }])).toContain('SP  - 42\nEP  - 45\n')
+  })
+
+  it.each(['e104200', '10-12, 16-18', '11, 16-18', '11-12; 16'])('keeps %s intact across RIS re-export', async (page) => {
+    const ris = formatRis([{ id: 'pages', type: 'article-journal', title: 'Page test', page }])
+    expect(ris).toContain(`SP  - ${page}\n`)
+    expect(ris).not.toContain('EP  - ')
+
+    const result = await parseRis(ris)
+    expect(result.errors).toHaveLength(0)
+    expect(formatRis(result.items)).toContain(`SP  - ${page}\n`)
+  })
+
   it('exports RIS text that can be parsed back by parseRis', async () => {
     const risText = formatRis(sampleItems)
     const result = await parseRis(risText)
