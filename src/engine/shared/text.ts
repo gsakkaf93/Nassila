@@ -81,7 +81,7 @@ export function trimBalancedTrailingPunctuation(raw: string): string {
 export function cleanDoi(raw: string): string {
   const stripped = raw
     .trim()
-    .replace(/^[(\[<"']+/, '')
+    .replace(/^[([<"']+/, '')
     .replace(/^https?:\/\/(?:dx\.)?doi\.org\//i, '')
     .replace(/^(?:urn:)?doi:\s*/i, '')
     .split(/[?#]/)[0]!

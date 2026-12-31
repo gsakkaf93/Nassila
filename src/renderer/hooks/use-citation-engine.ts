@@ -381,7 +381,8 @@ export function useCitationEngine() {
       const prevLayer = store.registryLayerByCitationId[citationId]
       if (prevLayer) {
         const nextLayers = { ...store.registryLayerByCitationId }
-        const { preprintUpgrade: _removed, ...rest } = prevLayer
+        const rest = { ...prevLayer }
+        delete rest.preprintUpgrade
         nextLayers[citationId] = rest
         store.setRegistryLayers(nextLayers)
       }

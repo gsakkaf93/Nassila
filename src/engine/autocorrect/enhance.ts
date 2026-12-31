@@ -149,7 +149,7 @@ async function resolveDoiMultiRegistry(rawDoi: string): Promise<CslItem | null> 
   return null
 }
 
-function crossrefOptsFromItem(_item: CslItem): { bibliographic: boolean } {
+function crossrefSearchOpts(): { bibliographic: boolean } {
   // Default `bibliographic: true` so messy / whole-reference / ResearchGate queries match reliably.
   return { bibliographic: true }
 }
@@ -382,7 +382,7 @@ async function enhanceByType(
   if (allowScholarlyLookup) {
     const crQuery = buildCrossrefQuery(item)
     if (crQuery) {
-      const crResults = (await searchCrossRef(crQuery, 5, crossrefOptsFromItem(item))) ?? []
+      const crResults = (await searchCrossRef(crQuery, 5, crossrefSearchOpts())) ?? []
       const crMatch = findBestMatch(item, crResults)
       if (crMatch) {
         return applyResolvedCandidate(item, merged, crMatch, log, {
@@ -496,7 +496,7 @@ export async function findRegistryMatchForItem(item: CslItem): Promise<CslItem |
   const query = buildCrossrefQuery(item) ?? item.title ?? ''
   if (!query) return null
 
-  const crResults = (await searchCrossRef(query, 5, crossrefOptsFromItem(item))) ?? []
+  const crResults = (await searchCrossRef(query, 5, crossrefSearchOpts())) ?? []
   const crMatch = findBestMatch(item, crResults)
   if (crMatch?.DOI) return crMatch
 
