@@ -135,7 +135,7 @@ export function useManuscriptAudit() {
       try {
         const recorder = new AuditTrailRecorder(runId)
         const api = window.api
-        const about = await api?.getAppAbout().catch(() => ({ name: 'Nassila', version: '3.1.0' }))
+        const about = await api?.getAppAbout().catch(() => ({ name: 'Nassila', version: '3.2.0' }))
         const encryptionAvailable = await api?.isEncryptionAvailable().catch(() => false)
         const persisted: AuditRunProvenance[] = await api?.provenanceReadRecent?.().catch(() => []) ?? []
         const mergedPriorRuns = mergePriorRuns(request.priorRuns, persisted)
@@ -143,7 +143,7 @@ export function useManuscriptAudit() {
 
         const services = withAuditTrail(
           {
-            appVersion: about?.version ?? '3.1.0',
+            appVersion: about?.version ?? '3.2.0',
             resolveRegistry,
             alignMetadata,
             europePmcJats: (pmcid) => api.europePmcJatsByPmcid(pmcid),

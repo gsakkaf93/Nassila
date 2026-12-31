@@ -15,6 +15,14 @@ import { useShellStore } from '../../stores/shell-store'
 import { useCitationStore } from '../../stores/citation-store'
 import { useOuroborosLoopStore } from '../../stores/ouroboros-loop-store'
 import { useManuscriptAuditStore } from '../../stores/manuscript-audit-store'
+import {
+  doiHref,
+  formatRetractionExplanation,
+  openExternalHref,
+  retractionBadgeClass,
+  retractionLabelKey,
+  summarizeFetchDiagnostics
+} from '../../utils/tasnif-ui'
 import { Button } from '../ui/button'
 import { LayerRow, SiteBlock } from './LoopVerdictUi'
 
@@ -182,6 +190,77 @@ export default function LoopAuditDetail({ finding, onReaudit }: LoopAuditDetailP
         <p className="mt-3 text-xs text-muted-foreground">
           {t('loop.sourceCoverage')}: {t(coverageLabelKey(finding.l3Coverage))}
         </p>
+        {finding.retraction && finding.retraction.status !== 'none' ? (
+          <div className="mt-2 rounded border border-border px-2.5 py-2 text-xs">
+            <div className="flex flex-wrap items-center gap-2">
+              <span
+                className={`rounded px-1.5 py-0.5 text-[11px] font-semibold ${retractionBadgeClass(finding.retraction.status)}`}
+              >
+                {t(retractionLabelKey(finding.retraction.status))}
+              </span>
+              {finding.retraction.noticeDoi ? (
+                <a
+                  href={doiHref(finding.retraction.noticeDoi)}
+                  target="_blank"
+                  rel="noreferrer"
+                  dir="ltr"
+                  className="font-mono text-[11px] text-verdict-info underline underline-offset-2 hover:opacity-80"
+                  onClick={(e) => {
+                    const href = doiHref(finding.retraction!.noticeDoi!)
+                    if (openExternalHref(href)) e.preventDefault()
+                  }}
+                >
+                  {finding.retraction.noticeDoi}
+                </a>
+              ) : null}
+            </div>
+            <p className="mt-1 text-[11px] text-muted-foreground">
+              {formatRetractionExplanation(finding.retraction, t)}
+            </p>
+          </div>
+        ) : null}
+        {finding.preprintUpgrade ? (
+          <div className="mt-2 rounded border border-accent-warm/40 bg-accent-warm-soft/60 px-2.5 py-2 text-xs">
+            <p className="font-medium text-accent-warm">{t('tasnif.preprint.title')}</p>
+            <p className="mt-0.5 text-[11px] text-foreground/85">
+              {finding.preprintUpgrade.publishedItem?.['container-title']
+                ? t('tasnif.preprint.foundInJournal', {
+                    journal: finding.preprintUpgrade.publishedItem['container-title'],
+                    pct: Math.round(finding.preprintUpgrade.confidence * 100)
+                  })
+                : t('tasnif.preprint.foundGeneric', {
+                    pct: Math.round(finding.preprintUpgrade.confidence * 100)
+                  })}
+            </p>
+            {finding.preprintUpgrade.publishedDoi ? (
+              <a
+                href={doiHref(finding.preprintUpgrade.publishedDoi)}
+                target="_blank"
+                rel="noreferrer"
+                dir="ltr"
+                className="mt-0.5 inline-block font-mono text-[11px] text-verdict-info underline underline-offset-2 hover:opacity-80"
+              >
+                {finding.preprintUpgrade.publishedDoi}
+              </a>
+            ) : null}
+          </div>
+        ) : null}
+        {(() => {
+          const diagChips = summarizeFetchDiagnostics(finding.fetchDiagnostics)
+          if (diagChips.length === 0) return null
+          return (
+            <div className="mt-2 flex flex-wrap items-center gap-1.5">
+              {diagChips.map((chip) => (
+                <span
+                  key={chip.kind}
+                  className="rounded bg-surface px-2 py-0.5 text-[11px] text-muted-foreground"
+                >
+                  {t(chip.labelKey)}
+                </span>
+              ))}
+            </div>
+          )
+        })()}
         {finding.l3Coverage === 'abstract_only_closed' ? (
           <p className="mt-1 text-xs text-verdict-warn">
             {t('loop.coverage.abstractOnlyCaution')}

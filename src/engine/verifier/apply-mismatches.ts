@@ -65,6 +65,13 @@ export function applyVerificationMismatches(
           draft['container-title'] = m.canonicalValue
           mutated = true
           break
+        case 'DOI':
+          // Backfill empty DOI only; never silently overwrite an existing DOI.
+          if (!draft.DOI?.trim()) {
+            draft.DOI = m.canonicalValue
+            mutated = true
+          }
+          break
         default:
           break
       }

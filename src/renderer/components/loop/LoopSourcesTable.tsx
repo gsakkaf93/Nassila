@@ -11,6 +11,12 @@ import { MAX_PAPERS_SCAN_FILES } from '../../../shared/papers-limits'
 import { useManuscriptAuditStore, type AuditStep } from '../../stores/manuscript-audit-store'
 import { useOuroborosLoopStore } from '../../stores/ouroboros-loop-store'
 import { useShellStore } from '../../stores/shell-store'
+import {
+  formatRetractionExplanation,
+  retractionBadgeClass,
+  retractionLabelKey,
+  summarizeFetchDiagnostics
+} from '../../utils/tasnif-ui'
 import { Icon } from '../ui/icon'
 import SharhLitePanel from './SharhLitePanel'
 
@@ -468,6 +474,27 @@ export default function LoopSourcesTable({
                       {doi ? (
                         <span className="truncate font-mono text-xs text-verdict-info">{doi}</span>
                       ) : null}
+                      {f.retraction && f.retraction.status !== 'none' ? (
+                        <span
+                          className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${retractionBadgeClass(f.retraction.status)}`}
+                          title={formatRetractionExplanation(f.retraction, t)}
+                        >
+                          {t(retractionLabelKey(f.retraction.status))}
+                        </span>
+                      ) : null}
+                      {f.preprintUpgrade ? (
+                        <span className="rounded bg-accent-warm-soft px-1.5 py-0.5 text-[10px] font-medium text-accent-warm">
+                          {t('tasnif.preprint.chip')}
+                        </span>
+                      ) : null}
+                      {summarizeFetchDiagnostics(f.fetchDiagnostics).map((chip) => (
+                        <span
+                          key={chip.kind}
+                          className="rounded bg-surface px-1.5 py-0.5 text-[10px] text-muted-foreground"
+                        >
+                          {t(chip.labelKey)}
+                        </span>
+                      ))}
                     </div>
                   </td>
                   <td className="hidden px-3 py-3 align-middle md:table-cell">

@@ -7,6 +7,7 @@ import {
   evaluateSubmissionPreflight
 } from '../../../engine/manuscript/sharh-lite'
 import type { AuditReport } from '../../../engine/manuscript/types'
+import { useAppSettingsStore } from '../../stores/app-settings-store'
 import { buildFindingExplanation, buildSharhHeadline } from '../../utils/sharh-copy'
 import { pushToast } from '../../lib/notify'
 
@@ -16,7 +17,17 @@ type Props = {
 
 export default function SharhLitePanel({ report }: Props) {
   const { t } = useTranslation()
-  const summary = useMemo(() => (report ? buildSharhLiteSummary(report) : null), [report])
+  const disciplineProfile = useAppSettingsStore((s) => s.disciplineProfile)
+  const manuscriptAuthors = useAppSettingsStore((s) => s.manuscriptAuthors)
+  const sharhOptions = useMemo(
+    () => ({ disciplineProfile, manuscriptAuthors }),
+    [disciplineProfile, manuscriptAuthors]
+  )
+  const summary = useMemo(
+    () => (report ? buildSharhLiteSummary(report, sharhOptions) : null),
+    [report, sharhOptions]
+  )
+  const tasnif = summary?.tasnifSummary ?? null
   const preflight = useMemo(() => evaluateSubmissionPreflight(report), [report])
   const headline = useMemo(
     () => (summary ? buildSharhHeadline(t, summary) : null),
@@ -32,7 +43,12 @@ export default function SharhLitePanel({ report }: Props) {
   const exportDiagnostic = async () => {
     if (!window.api) return
     const about = await window.api.getAppAbout().catch(() => ({ version: report.appVersion }))
-    const entry = buildQualityLedgerEntry(report, about.version || report.appVersion)
+    const entry = buildQualityLedgerEntry(
+      report,
+      about.version || report.appVersion,
+      undefined,
+      sharhOptions
+    )
     const path = await window.api.saveFileDialog({
       defaultPath: 'nassila-diagnostic.json',
       filters: [{ name: 'JSON', extensions: ['json'] }]
@@ -45,7 +61,12 @@ export default function SharhLitePanel({ report }: Props) {
   const exportSubmissionBundle = async () => {
     if (!window.api) return
     const about = await window.api.getAppAbout().catch(() => ({ version: report.appVersion }))
-    const bundle = buildSubmissionIntegrityBundle(report, about.version || report.appVersion)
+    const bundle = buildSubmissionIntegrityBundle(
+      report,
+      about.version || report.appVersion,
+      undefined,
+      sharhOptions
+    )
     const path = await window.api.saveFileDialog({
       defaultPath: 'nassila-submission-integrity.json',
       filters: [{ name: 'JSON', extensions: ['json'] }]
@@ -88,6 +109,91 @@ export default function SharhLitePanel({ report }: Props) {
 
       {headline ? (
         <p className="mt-3 text-xs leading-relaxed text-foreground">{headline}</p>
+      ) : null}
+
+      {tasnif ? (
+        <div className="mt-3 border-t border-border/80 pt-3">
+          <h4 className="text-xs font-semibold">{t('tasnif.sharh.title')}</h4>
+          <dl className="mt-1.5 grid grid-cols-2 gap-x-4 gap-y-1 text-xs sm:grid-cols-4">
+            <div>
+              <dt className="text-muted-foreground">{t('tasnif.sharh.within5y')}</dt>
+              <dd className="font-medium tabular-nums">
+                {tasnif.citationAge.datedCount > 0 ? `${tasnif.citationAge.within5Years.pct}%` : '—'}
+              </dd>
+            </div>
+            <div>
+              <dt className="text-muted-foreground">{t('tasnif.sharh.medianAge')}</dt>
+              <dd className="font-medium tabular-nums">
+                {tasnif.citationAge.medianAge !== null ? tasnif.citationAge.medianAge : '—'}
+              </dd>
+            </div>
+            <div>
+              <dt className="text-muted-foreground">{t('tasnif.sharh.retracted')}</dt>
+              <dd
+                className={`font-medium tabular-nums ${
+                  tasnif.retractedCount + tasnif.withdrawnCount > 0 ? 'text-verdict-fail' : ''
+                }`}
+              >
+                {tasnif.retractedCount + tasnif.withdrawnCount}
+              </dd>
+            </div>
+            <div>
+              <dt className="text-muted-foreground">{t('tasnif.sharh.preprintUpgrades')}</dt>
+              <dd className="font-medium tabular-nums">{tasnif.preprintUpgradeCount}</dd>
+            </div>
+          </dl>
+          <div className="mt-1.5 flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-muted-foreground">
+            {tasnif.citationAge.hijriCount > 0 ? (
+              <span className="tabular-nums">
+                {t('tasnif.strip.hijriCount', { count: tasnif.citationAge.hijriCount })}
+              </span>
+            ) : null}
+            {tasnif.selfCitation.manuscriptAuthorsConfigured ? (
+              <span className="tabular-nums">
+                {tasnif.selfCitation.exactPct !== null
+                  ? t('tasnif.strip.selfCitePct', {
+                      pct: tasnif.selfCitation.exactPct,
+                      count: tasnif.selfCitation.exactCount
+                    })
+                  : t('tasnif.strip.selfCiteCount', { count: tasnif.selfCitation.exactCount })}
+              </span>
+            ) : null}
+            {tasnif.selfCitation.advisories
+              .filter((a) => a.code === 'journal-concentration-high')
+              .map(() =>
+                tasnif.selfCitation.topJournal ? (
+                  <span key="journal-conc" className="text-verdict-warn tabular-nums">
+                    {t('tasnif.strip.journalConcentration', {
+                      journal: tasnif.selfCitation.topJournal.displayName,
+                      pct: tasnif.selfCitation.topJournal.sharePct ?? 0
+                    })}
+                  </span>
+                ) : null
+              )}
+          </div>
+          {tasnif.citationAge.advisories.length > 0 ? (
+            <ul className="mt-1 list-inside list-disc text-[11px] text-muted-foreground">
+              {tasnif.citationAge.advisories.map((adv) => (
+                <li
+                  key={adv.code}
+                  className={adv.severity === 'warning' ? 'text-verdict-warn' : undefined}
+                >
+                  {adv.code === 'age-general-older-10y'
+                    ? t('tasnif.advisories.generalOlder10y', {
+                        pct: tasnif.citationAge.olderThan10Years.pct
+                      })
+                    : adv.code === 'age-stem-low-recent'
+                      ? t('tasnif.advisories.stemLowRecent', {
+                          pct: tasnif.citationAge.within5Years.pct
+                        })
+                      : t('tasnif.advisories.stemHighOlder10y', {
+                          pct: tasnif.citationAge.olderThan10Years.pct
+                        })}
+                </li>
+              ))}
+            </ul>
+          ) : null}
+        </div>
       ) : null}
 
       <div className="mt-3 space-y-1">

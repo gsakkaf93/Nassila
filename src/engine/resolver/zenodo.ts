@@ -123,13 +123,18 @@ function mapZenodoRecord(record: ZenodoRecord): { item: CslItem; kind: RaqimCand
   }
 }
 
+const ZENODO_HEADERS = {
+  Accept: 'application/json',
+  'User-Agent': 'Nassila/3.2 (mailto:nassila-app@users.noreply.github.com)'
+}
+
 export async function resolveZenodoRecord(
   recordId: string
 ): Promise<{ item: CslItem; kind: RaqimCandidateKind } | null> {
   if (!/^\d+$/.test(recordId)) return null
   const data = await fetchJsonOrNull<ZenodoRecord>(
     `https://zenodo.org/api/records/${recordId}`,
-    { headers: { Accept: 'application/json' } }
+    { headers: ZENODO_HEADERS }
   )
   if (!data?.id) return null
   return mapZenodoRecord(data)

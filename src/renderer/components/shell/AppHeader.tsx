@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { LuDownload, LuSearch, LuSparkles, LuUpload } from 'react-icons/lu'
+import { LuDownload, LuSearch, LuSparkles, LuTrash2, LuUpload } from 'react-icons/lu'
 import { useAppCommands } from '../../hooks/use-app-commands'
 import { useCitationStore } from '../../stores/citation-store'
 import { requestConfirm } from '../../stores/confirm-store'
@@ -8,7 +8,7 @@ import { useManuscriptAuditStore } from '../../stores/manuscript-audit-store'
 import { useShellStore, type LoopViewTab } from '../../stores/shell-store'
 import { NetworkStatusIndicator } from '../NetworkStatusIndicator'
 import { Button } from '../ui/button'
-import { DropdownMenu, DropdownMenuItem, DropdownMenuSeparator } from '../ui/dropdown-menu'
+import { DropdownMenu, DropdownMenuItem } from '../ui/dropdown-menu'
 import { Icon } from '../ui/icon'
 import { Kbd } from '../ui/kbd'
 import { Tooltip } from '../ui/tooltip'
@@ -26,35 +26,22 @@ export default function AppHeader() {
   const loopTab = useShellStore((s) => s.loopTab)
   const setLoopTab = useShellStore((s) => s.setLoopTab)
   const toggleBibliographyDrawer = useShellStore((s) => s.toggleBibliographyDrawer)
-  const setBibliographyTask = useShellStore((s) => s.setBibliographyTask)
   const setCommandPaletteOpen = useShellStore((s) => s.setCommandPaletteOpen)
 
-  const canUndo = useCitationStore((s) => s.canUndo)
-  const canRedo = useCitationStore((s) => s.canRedo)
-  const undo = useCitationStore((s) => s.undo)
-  const redo = useCitationStore((s) => s.redo)
   const citationCount = useCitationStore((s) => s.citations.length)
-  const networkStatus = useCitationStore((s) => s.networkStatus)
   const report = useManuscriptAuditStore((s) => s.report)
 
   const {
     cleanAndVerify,
-    detectDuplicates,
     exportBibliography,
     exportRis,
     exportBibtex,
     exportCslJson,
     exportManuscriptAuditJson,
     exportManuscriptAuditMarkdown,
-    findMissingDois,
-    importReferences,
-    runAutocorrect,
-    verifyReferences
+    importReferences
   } = useAppCommands()
 
-  const [autocorrecting, setAutocorrecting] = useState(false)
-  const [findingDois, setFindingDois] = useState(false)
-  const [verifying, setVerifying] = useState(false)
   const [cleaningAll, setCleaningAll] = useState(false)
 
   const showBibActions = appSurface === 'bibliography'
@@ -62,39 +49,6 @@ export default function AppHeader() {
   const findingCount = report?.findings.length ?? 0
   const visualsCount =
     report?.findings.reduce((sum, f) => sum + (f.shahidEvidence?.length ?? 0), 0) ?? 0
-
-  const handleAutocorrect = async () => {
-    setAutocorrecting(true)
-    setBibliographyTask('autocorrect')
-    try {
-      await runAutocorrect(true)
-    } finally {
-      setAutocorrecting(false)
-      setBibliographyTask('idle')
-    }
-  }
-
-  const handleFindDois = async () => {
-    setFindingDois(true)
-    setBibliographyTask('doi')
-    try {
-      await findMissingDois()
-    } finally {
-      setFindingDois(false)
-      setBibliographyTask('idle')
-    }
-  }
-
-  const handleVerify = async () => {
-    setVerifying(true)
-    setBibliographyTask('verify')
-    try {
-      await verifyReferences()
-    } finally {
-      setVerifying(false)
-      setBibliographyTask('idle')
-    }
-  }
 
   const handleCleanAndVerify = async () => {
     setCleaningAll(true)
@@ -175,7 +129,7 @@ export default function AppHeader() {
             <Tooltip label={t('bibliographyStudio.cleanVerifyHint')} side="bottom">
               <Button
                 onClick={() => void handleCleanAndVerify()}
-                disabled={citationCount === 0 || cleaningAll || verifying || autocorrecting || findingDois}
+                disabled={citationCount === 0 || cleaningAll}
                 size="sm"
                 className="h-8 rounded-lg"
               >
@@ -206,43 +160,6 @@ export default function AppHeader() {
                 {t('toolbar.exportOther', { defaultValue: 'Export plain text (.txt)' })}
               </DropdownMenuItem>
             </DropdownMenu>
-            <DropdownMenu label={t('toolbar.more')} align="start">
-              <DropdownMenuItem
-                disabled={citationCount === 0 || verifying || networkStatus !== 'online'}
-                onSelect={() => void handleVerify()}
-              >
-                {verifying ? t('toolbar.verifyingBusy') : t('toolbar.verifyRegistry')}
-              </DropdownMenuItem>
-              <DropdownMenuItem
-                disabled={citationCount === 0 || autocorrecting}
-                onSelect={() => void handleAutocorrect()}
-              >
-                {autocorrecting ? t('toolbar.autocorrectBusy') : t('toolbar.autocorrect')}
-              </DropdownMenuItem>
-              <DropdownMenuItem
-                disabled={citationCount === 0 || findingDois || networkStatus !== 'online'}
-                onSelect={() => void handleFindDois()}
-              >
-                {findingDois ? t('toolbar.findingDoisBusy') : t('toolbar.findDois')}
-              </DropdownMenuItem>
-              <DropdownMenuItem disabled={citationCount < 2} onSelect={() => detectDuplicates()}>
-                {t('toolbar.duplicates')}
-              </DropdownMenuItem>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem disabled={!canUndo} onSelect={() => undo()}>
-                {t('toolbar.undo')}
-              </DropdownMenuItem>
-              <DropdownMenuItem disabled={!canRedo} onSelect={() => redo()}>
-                {t('toolbar.redo')}
-              </DropdownMenuItem>
-              <DropdownMenuItem
-                destructive
-                disabled={citationCount === 0}
-                onSelect={() => void handleClearAll()}
-              >
-                {t('toolbar.clearAll')}
-              </DropdownMenuItem>
-            </DropdownMenu>
             <Button
               type="button"
               variant="ghost"
@@ -252,6 +169,20 @@ export default function AppHeader() {
             >
               {t('shell.drawerToggle')}
             </Button>
+            {citationCount > 0 ? (
+              <Tooltip label={t('toolbar.clearAll')} side="bottom">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  aria-label={t('toolbar.clearAll')}
+                  className="h-8 w-8 rounded-lg p-0 text-muted-foreground hover:text-destructive"
+                  onClick={() => void handleClearAll()}
+                >
+                  <Icon icon={LuTrash2} size={14} />
+                </Button>
+              </Tooltip>
+            ) : null}
           </div>
         ) : null}
       </div>

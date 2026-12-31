@@ -3,6 +3,8 @@ import type { CitationStatus } from '../stores/citation-store'
 import type { DuplicateCitationMarker } from '../stores/citation-store'
 import type { PredatoryFlag } from '../../engine/types'
 import type { ValidationIssue } from '../../engine/types'
+import type { RegistryLayerSnapshot } from '../../engine/verifier/verify-and-apply'
+import { hasTasnifRiskFlag } from './tasnif-ui'
 
 const GRAY_LIT_TYPES: Set<CslItemType> = new Set([
   'report',
@@ -28,7 +30,7 @@ const GRAY_LIT_TYPES: Set<CslItemType> = new Set([
   'document'
 ])
 
-export type OutputListFilter = 'all' | 'issues' | 'predatory' | 'duplicates' | 'no-doi'
+export type OutputListFilter = 'all' | 'issues' | 'risk' | 'predatory' | 'duplicates' | 'no-doi'
 
 export function isGrayLitType(type: CslItemType): boolean {
   return GRAY_LIT_TYPES.has(type)
@@ -75,6 +77,7 @@ export function matchesOutputFilter(
     citationStatuses: Record<string, CitationStatus>
     predatoryByCitation: Record<string, PredatoryFlag>
     duplicateGroupByCitation: Record<string, DuplicateCitationMarker>
+    registryLayerByCitationId?: Record<string, RegistryLayerSnapshot>
   }
 ): boolean {
   if (filter === 'all') return true
@@ -82,6 +85,10 @@ export function matchesOutputFilter(
   if (filter === 'issues') {
     const status = getCitationStatus(item.id, ctx.citationStatuses, ctx.issues)
     return status === 'has-issues' || ctx.issues.some((i) => i.citationId === item.id)
+  }
+
+  if (filter === 'risk') {
+    return hasTasnifRiskFlag(ctx.registryLayerByCitationId?.[item.id])
   }
 
   if (filter === 'predatory') {

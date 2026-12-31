@@ -35,7 +35,7 @@ export default function AboutModal() {
       setUpdateResult(result)
     } catch (err) {
       setUpdateResult({
-        currentVersion: meta?.version ?? '3.1.0',
+        currentVersion: meta?.version ?? '3.2.0',
         latestVersion: null,
         updateAvailable: false,
         canAutoUpdate: false,

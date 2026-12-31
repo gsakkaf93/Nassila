@@ -1,42 +1,51 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { CslItem } from '../../src/engine/types'
 
-const resolveIdentifier = vi.fn()
-const resolveOpenAlexDoi = vi.fn()
-const resolveOpenAlexPmid = vi.fn()
+const resolveDoiWithSignals = vi.fn()
+const resolveDoiOrgCslJson = vi.fn()
+const resolveOpenAlexDoiWithSignals = vi.fn()
+const resolveOpenAlexPmidWithSignals = vi.fn()
 const resolvePubMedByDoi = vi.fn()
 const resolvePmid = vi.fn()
 const pmcidToPmid = vi.fn()
+const searchPubMed = vi.fn()
 const isDataCiteDoi = vi.fn()
-const resolveDataCiteDoi = vi.fn()
-const searchOpenAlex = vi.fn()
-
-vi.mock('../../src/engine/resolver', () => ({
-  resolveIdentifier: (...args: unknown[]) => resolveIdentifier(...args)
-}))
+const resolveDataCiteDoiWithSignals = vi.fn()
+const searchDataCite = vi.fn()
+const searchOpenAlexDetailed = vi.fn()
+const searchCrossRefDetailed = vi.fn()
+const searchEuropePmc = vi.fn()
 
 vi.mock('../../src/engine/resolver/openalex', () => ({
-  resolveOpenAlexDoi: (...args: unknown[]) => resolveOpenAlexDoi(...args),
-  resolveOpenAlexPmid: (...args: unknown[]) => resolveOpenAlexPmid(...args),
-  searchOpenAlex: (...args: unknown[]) => searchOpenAlex(...args)
+  resolveOpenAlexDoiWithSignals: (...args: unknown[]) => resolveOpenAlexDoiWithSignals(...args),
+  resolveOpenAlexPmidWithSignals: (...args: unknown[]) => resolveOpenAlexPmidWithSignals(...args),
+  searchOpenAlexDetailed: (...args: unknown[]) => searchOpenAlexDetailed(...args)
 }))
 
 vi.mock('../../src/engine/resolver/pubmed', () => ({
   resolvePubMedByDoi: (...args: unknown[]) => resolvePubMedByDoi(...args),
   resolvePmid: (...args: unknown[]) => resolvePmid(...args),
-  pmcidToPmid: (...args: unknown[]) => pmcidToPmid(...args)
+  pmcidToPmid: (...args: unknown[]) => pmcidToPmid(...args),
+  searchPubMed: (...args: unknown[]) => searchPubMed(...args)
 }))
 
 vi.mock('../../src/engine/resolver/datacite', () => ({
   isDataCiteDoi: (...args: unknown[]) => isDataCiteDoi(...args),
-  resolveDataCiteDoi: (...args: unknown[]) => resolveDataCiteDoi(...args)
+  resolveDataCiteDoiWithSignals: (...args: unknown[]) => resolveDataCiteDoiWithSignals(...args),
+  searchDataCite: (...args: unknown[]) => searchDataCite(...args)
 }))
 
 vi.mock('../../src/engine/resolver/crossref', () => ({
-  searchCrossRef: vi.fn().mockResolvedValue([])
+  resolveDoiWithSignals: (...args: unknown[]) => resolveDoiWithSignals(...args),
+  resolveDoiOrgCslJson: (...args: unknown[]) => resolveDoiOrgCslJson(...args),
+  searchCrossRefDetailed: (...args: unknown[]) => searchCrossRefDetailed(...args)
 }))
 
-import { alignMetadata, resolveRegistry } from '../../src/engine/manuscript/verify'
+vi.mock('../../src/engine/resolver/europepmc', () => ({
+  searchEuropePmc: (...args: unknown[]) => searchEuropePmc(...args)
+}))
+
+import { alignMetadata, bibliographySupportsRegistryTitle, resolveRegistry } from '../../src/engine/manuscript/verify'
 
 function item(partial: Partial<CslItem> & { id: string }): CslItem {
   return {
@@ -50,24 +59,30 @@ function item(partial: Partial<CslItem> & { id: string }): CslItem {
 describe('resolveRegistry multi-registry fallbacks', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    searchOpenAlex.mockResolvedValue([])
+    resolveDoiWithSignals.mockResolvedValue({ item: null })
+    resolveDoiOrgCslJson.mockResolvedValue({ item: null })
+    resolveOpenAlexDoiWithSignals.mockResolvedValue({ item: null })
+    resolveOpenAlexPmidWithSignals.mockResolvedValue({ item: null })
+    resolveDataCiteDoiWithSignals.mockResolvedValue({ item: null })
+    searchCrossRefDetailed.mockResolvedValue({ items: [], works: [] })
+    searchOpenAlexDetailed.mockResolvedValue({ items: [], works: [] })
+    searchPubMed.mockResolvedValue([])
+    searchDataCite.mockResolvedValue([])
+    searchEuropePmc.mockResolvedValue({ items: [] })
     isDataCiteDoi.mockReturnValue(false)
   })
 
   it('falls back from Crossref miss to OpenAlex DOI lookup', async () => {
-    resolveIdentifier.mockResolvedValue(null)
-    resolveOpenAlexDoi.mockResolvedValue(item({ id: 'oa-1', DOI: '10.1234/oa' }))
+    resolveOpenAlexDoiWithSignals.mockResolvedValue({ item: item({ id: 'oa-1', DOI: '10.1234/oa' }) })
 
     const result = await resolveRegistry(item({ id: 'u1', DOI: '10.1234/oa' }))
 
     expect(result.l1.status).toBe('pass')
     expect(result.source).toBe('openalex')
-    expect(resolveOpenAlexDoi).toHaveBeenCalledWith('10.1234/oa')
+    expect(resolveOpenAlexDoiWithSignals).toHaveBeenCalledWith('10.1234/oa')
   })
 
   it('falls back from Crossref and OpenAlex miss to PubMed DOI lookup', async () => {
-    resolveIdentifier.mockResolvedValue(null)
-    resolveOpenAlexDoi.mockResolvedValue(null)
     resolvePubMedByDoi.mockResolvedValue(item({ id: 'pm-1', DOI: '10.1234/pm', PMID: '12345678' }))
 
     const result = await resolveRegistry(item({ id: 'u2', DOI: '10.1234/pm' }))
@@ -78,8 +93,6 @@ describe('resolveRegistry multi-registry fallbacks', () => {
   })
 
   it('tries PMID when DOI resolution fails but PMID is present', async () => {
-    resolveIdentifier.mockResolvedValue(null)
-    resolveOpenAlexDoi.mockResolvedValue(null)
     resolvePubMedByDoi.mockResolvedValue(null)
     resolvePmid.mockResolvedValue(item({ id: 'pm-2', PMID: '87654321' }))
 
@@ -92,13 +105,13 @@ describe('resolveRegistry multi-registry fallbacks', () => {
 
   it('falls back from PubMed miss to OpenAlex PMID lookup', async () => {
     resolvePmid.mockResolvedValue(null)
-    resolveOpenAlexPmid.mockResolvedValue(item({ id: 'oa-pm', PMID: '11223344' }))
+    resolveOpenAlexPmidWithSignals.mockResolvedValue({ item: item({ id: 'oa-pm', PMID: '11223344' }) })
 
     const result = await resolveRegistry(item({ id: 'u4', PMID: '11223344' }))
 
     expect(result.l1.status).toBe('pass')
     expect(result.source).toBe('openalex')
-    expect(resolveOpenAlexPmid).toHaveBeenCalledWith('11223344')
+    expect(resolveOpenAlexPmidWithSignals).toHaveBeenCalledWith('11223344')
   })
 
   it('maps PMCID to PMID and resolves PubMed in L1', async () => {
@@ -122,13 +135,15 @@ describe('resolveRegistry multi-registry fallbacks', () => {
 
   it('uses DataCite for arXiv DOI without upgrading preprint identity', async () => {
     isDataCiteDoi.mockReturnValue(true)
-    resolveDataCiteDoi.mockResolvedValue(item({
-      id: 'datacite-arxiv',
-      type: 'article',
-      DOI: '10.48550/arXiv.2507.19530',
-      version: 'v2',
-      genre: 'Preprint'
-    }))
+    resolveDataCiteDoiWithSignals.mockResolvedValue({
+      item: item({
+        id: 'datacite-arxiv',
+        type: 'article',
+        DOI: '10.48550/arXiv.2507.19530',
+        version: 'v2',
+        genre: 'Preprint'
+      })
+    })
 
     const result = await resolveRegistry(item({
       id: 'arxiv',
@@ -144,7 +159,35 @@ describe('resolveRegistry multi-registry fallbacks', () => {
       DOI: '10.48550/arXiv.2507.19530',
       version: 'v2'
     })
-    expect(resolveIdentifier).not.toHaveBeenCalled()
+    expect(resolveDoiWithSignals).not.toHaveBeenCalled()
+  })
+
+  it('supports Arabic DOI titles without false doiTitleConflict and detects retraction signals', async () => {
+    expect(
+      bibliographySupportsRegistryTitle(
+        'إبراهيم، منى طه. (2017). الجودة في التعليم الإلكتروني: الخبرات العالمية المعاصرة. https://doi.org/10.21608/jeed.2017.290941',
+        'الجودة في التعليم الالكتروني: الخبرات العالمية المعاصره'
+      )
+    ).toBe(true)
+
+    resolveDoiWithSignals.mockResolvedValue({
+      item: item({ id: 'cr-retracted', DOI: '10.1016/S0140-6736(20)31180-6', title: 'Retracted Lancet Study' }),
+      crossrefWork: {
+        DOI: '10.1016/S0140-6736(20)31180-6',
+        type: 'journal-article',
+        'updated-by': [{ type: 'retraction', label: 'Retraction', DOI: '10.1016/S0140-6736(20)31324-6' }]
+      }
+    })
+    resolveOpenAlexDoiWithSignals.mockResolvedValue({
+      item: item({ id: 'oa-retracted', DOI: '10.1016/S0140-6736(20)31180-6', PMCID: 'PMC7255709' }),
+      openalexWork: { is_retracted: true }
+    })
+
+    const res = await resolveRegistry(item({ id: 'u-ret', DOI: '10.1016/S0140-6736(20)31180-6' }))
+    expect(res.l1.status).toBe('pass')
+    expect(res.retraction?.status).toBe('retracted')
+    expect(res.retraction?.source).toBe('combined')
+    expect(res.canonical?.PMCID).toBe('PMC7255709')
   })
 
   it('does not warn in alignMetadata when userItem omits volume or page, but flags real mismatches', async () => {

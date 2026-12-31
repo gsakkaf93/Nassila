@@ -39,6 +39,7 @@ pub struct ProxyFetchRequest {
     pub body_base64: Option<String>,
     pub allow_http: Option<bool>,
     pub max_bytes: Option<usize>,
+    pub timeout_ms: Option<u64>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -111,10 +112,10 @@ pub fn validate_external_url(
     let parsed = Url::parse(raw_url.trim()).map_err(|_| "Invalid URL".to_owned())?;
     let scheme = parsed.scheme();
     if scheme != "https" && !(allow_http && scheme == "http") {
-        return Err("Only HTTP(S) URLs are allowed".to_owned());
+        return Err("http_disallowed: Only HTTP(S) URLs are allowed".to_owned());
     }
     if !parsed.username().is_empty() || parsed.password().is_some() {
-        return Err("Authenticated URLs are not allowed".to_owned());
+        return Err("ssrf: Authenticated URLs are not allowed".to_owned());
     }
 
     let host_raw = parsed
@@ -126,19 +127,19 @@ pub fn validate_external_url(
 
     let is_local = is_localhost_host(&host);
     if is_local && !allow_localhost {
-        return Err("Localhost URLs are not allowed".to_owned());
+        return Err("ssrf: Localhost URLs are not allowed".to_owned());
     }
 
     if !is_local {
         if host == "metadata.google.internal" || host.ends_with(".local") {
-            return Err("Private network URLs are not allowed".to_owned());
+            return Err("ssrf: Private network URLs are not allowed".to_owned());
         }
         if let Ok(ip) = host.parse::<IpAddr>() {
             if is_blocked_ip(ip, false) {
-                return Err("Private network URLs are not allowed".to_owned());
+                return Err("ssrf: Private network URLs are not allowed".to_owned());
             }
         } else if !host.contains('.') {
-            return Err("Single-label hostnames are not allowed".to_owned());
+            return Err("ssrf: Single-label hostnames are not allowed".to_owned());
         }
     }
 
@@ -154,23 +155,23 @@ async fn validate_resolved_ips(url: &Url, allow_localhost: bool) -> Result<(), S
 
     if let Ok(ip) = host.parse::<IpAddr>() {
         if is_blocked_ip(ip, allow_localhost) {
-            return Err("Private network IP address is not allowed".to_owned());
+            return Err("ssrf: Private network IP address is not allowed".to_owned());
         }
         return Ok(());
     }
 
     let addrs = tokio::net::lookup_host((host, port))
         .await
-        .map_err(|e| format!("DNS resolution failed for {host}: {e}"))?;
+        .map_err(|e| format!("dns: DNS resolution failed for {host}: {e}"))?;
     let mut saw_any = false;
     for addr in addrs {
         saw_any = true;
         if is_blocked_ip(addr.ip(), allow_localhost) {
-            return Err("Resolved IP address is blocked by SSRF policy".to_owned());
+            return Err("ssrf: Resolved IP address is blocked by SSRF policy".to_owned());
         }
     }
     if !saw_any {
-        return Err("Host did not resolve to any IP address".to_owned());
+        return Err("dns: Host did not resolve to any IP address".to_owned());
     }
     Ok(())
 }
@@ -223,14 +224,20 @@ pub async fn http_proxy_fetch(
             .http_client
             .request(current_method.clone(), current_url.clone())
             .headers(header_map.clone());
+        if let Some(ms) = request.timeout_ms {
+            req_builder = req_builder.timeout(std::time::Duration::from_millis(ms.clamp(1_000, 60_000)));
+        }
         if let Some(ref b) = current_body {
             req_builder = req_builder.body(b.clone());
         }
 
-        let response = req_builder
-            .send()
-            .await
-            .map_err(|e| format!("Network request failed: {e}"))?;
+        let response = req_builder.send().await.map_err(|e| {
+            if e.is_timeout() {
+                format!("timeout: Network request timed out: {e}")
+            } else {
+                format!("Network request failed: {e}")
+            }
+        })?;
 
         let status = response.status();
         if status.is_redirection() {
@@ -256,7 +263,7 @@ pub async fn http_proxy_fetch(
         if let Some(cl) = response.content_length()
             && cl as usize > max_bytes
         {
-            return Err(format!("Response exceeded {max_bytes} bytes"));
+            return Err(format!("too_large: Response exceeded {max_bytes} bytes"));
         }
 
         let final_url = response.url().to_string();
@@ -267,12 +274,15 @@ pub async fn http_proxy_fetch(
             .filter_map(|(k, v)| v.to_str().ok().map(|s| (k.as_str().to_owned(), s.to_owned())))
             .collect();
 
-        let bytes = response
-            .bytes()
-            .await
-            .map_err(|e| format!("Failed to read response body: {e}"))?;
+        let bytes = response.bytes().await.map_err(|e| {
+            if e.is_timeout() {
+                format!("timeout: Timed out reading response body: {e}")
+            } else {
+                format!("Failed to read response body: {e}")
+            }
+        })?;
         if bytes.len() > max_bytes {
-            return Err(format!("Response exceeded {max_bytes} bytes"));
+            return Err(format!("too_large: Response exceeded {max_bytes} bytes"));
         }
 
         return Ok(ProxyFetchResponse {

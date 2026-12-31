@@ -2,11 +2,44 @@
 
 All notable changes to **Nassila** are documented here.
 
-## [Unreleased]
+## [3.2.0] — 2026-12-31 · Tasnif Risk & Bibliography Fetch Overhaul
+
+App version **3.2.0**. Ships deterministic **Tasnif Risk** signals (retractions, expressions of concern, corrections, confirm-before-apply preprint-to-published upgrades, citation currency / Price's Index, self-citation & venue concentration, and predatory-list freshness cadence) alongside a ground-up **Bibliography Fetch, PDF Extraction & Masdar Auto Overhaul** validated against real bilingual EN/AR manuscripts and a 30-check adversarial stress suite.
+
+### Added
+
+- **Deterministic Tasnif Risk Engine (`src/engine/tasnif/{retraction,preprint,citation-metrics,index}.ts`, `src/engine/predatory/cadence.ts`):**
+  - **Retraction, Expression of Concern & Correction Signals:** Combines Crossref (`update-to`, `updated-by`, `relation`) and OpenAlex (`is_retracted`, `is_pulled` with `include_pulled=true`) notices, surfacing actionable chips with clickable OS-browser notice links and plain-language EN/AR hover explanations.
+  - **Preprint → Published Upgrade (Confirm-Before-Apply):** Detects published journal counterparts for bioRxiv, medRxiv, arXiv, SSRN, Research Square, OSF, and PsyArXiv preprints with an explicit confirm bar (`Apply upgrade` / `Dismiss`) — never silently overwriting a citation.
+  - **Citation Currency, Self-Citation & Venue Concentration (`citation-metrics.ts`, `sharh-lite.ts`):** Computes objective citation age stats (median age, `≤ 5y`, `≤ 10y`, `> 10y`, Hijri count isolated) with optional discipline profiles (`general`, `stem_clinical`, `humanities_legal`), optional `manuscriptAuthors` self-citation matching (family + given-initial + Arabic `Al-`/`ال` normalization, small-list guard `< 10`), and zero-config top-author / top-journal concentration advisories.
+  - **Predatory List Freshness Cadence (`cadence.ts`, `PredatoryListSettings.tsx`):** Surfaces bundle/remote freshness (`fresh` ≤ 30d, `due` 31–90d, `stale` > 90d, `bundled_only`), age in days, last check date, and one-click refresh controls in Settings.
+  - **Tasnif Risk UI & Settings (`TasnifRiskSettings.tsx`, `OutputPanel.tsx`, `SharhLitePanel.tsx`, `LoopSourcesTable.tsx`, `LoopAuditDetail.tsx`, `tasnif-ui.ts`):** Added the `Risk` filter pill, Risk & Currency strip, Settings controls, and full EN/AR localization (including 6-form Arabic CLDR plurals).
+- **Europe PMC & arXiv Title Search Resolvers (`src/engine/resolver/{europepmc,arxiv}.ts`):**
+  - Added free Europe PMC title/DOI search (returning `PMCID` + `DOI`) and arXiv title search for CS/ML preprints, plus `doi.org` CSL-JSON fallback (`resolveDoiOrgCslJson`) and first-class `'arxiv'` identifier support.
 
 ### Changed
 
+- **Bibliography Fetch Waterfall & HTTP Resilience (`http.ts`, `tauri-api.ts`, `net_proxy.rs`, `src/engine/resolver/*`, `verify.ts`, `enhance.ts`):**
+  - Flipped the search waterfall to **Crossref first** (`query.bibliographic` + polite-pool `mailto=` + publisher field) → **batched PubMed** (`esummary.fcgi` with unquoted & multi-word surname fallback) → **Europe PMC** → **arXiv** → **DataCite / ISBN** → **OpenAlex last-resort only** (guarded by a 10-minute 429 budget circuit breaker while keeping singleton `/works/doi:` and `/works/pmid:` active).
+  - Hardened Rust `net_proxy.rs` and TS `http.ts` with streaming body-read timeouts, per-host polite rate pacing, `Retry-After` backoff (`DEFAULT_MAX_RETRIES = 3`), `%PDF-` magic-byte sniffing, and structured `FetchDiagnostic` status chips (`Rate-limited`, `Timed out`, `Offline`, `Blocked`, `Unindexed`).
+  - Replaced ASCII-stripping title normalization with Unicode + Arabic orthography normalization (`hybridTitleSimilarity`) and Indic-digit folding, lifting Arabic non-DOI recall from `33.3%` to `100%` and eliminating false Arabic `doiTitleConflict` flags.
+  - Added composite author + year + journal candidate ranking with erratum/preprint penalties, same-script author/journal mismatch guards, short-title containment guards, `report → article-journal` and `article-journal → book` reclassification, and L1-verified `DOI`/`container-title` backfill.
+- **Streamlined Bibliography Studio UX (`AppHeader.tsx`, `SmartCitationInput.tsx`, `use-citation-engine.ts`):**
+  - Removed duplicate `Import` buttons inside `SmartCitationInput` (single `Import` action in the header) and retired the redundant `More ▾` dropdown (replaced with a compact Clear icon when loaded; **Clean & Verify** executes the full pipeline automatically).
+  - Added `AbortController` cancellation and eliminated concurrent verification storms during `Clean & Verify`.
 - **License changed from MIT to MITNC-1.1 (`LicenseRef-MITNC-1.1`).** Nassila is now source-available under the MIT + No Capture License: MIT-style terms for everyone except Excluded Parties (AI labs that restrict public research or VIP-gate frontier models). Copies obtained under MIT keep their MIT rights.
+
+### Fixed
+
+- **Rust `maktab-cite` PDF Reference Extraction (`maktab-core/crates/maktab-cite/src/{topology,csl,lib}.rs`):**
+  - Fixed shifted/merged numbered PDF bibliographies via FIFO `pending_nums` (`VecDeque<u32>`), `split_concatenated_entries()`, and Markdown URL line continuations.
+  - Guarded title year-ranges (`1990–2021`) from masking actual publication years and preserved balanced-parenthesis DOIs (`10.1016/s0140-6736(11)61629-2`).
+- **Masdar Auto & Audit Enrichment (`masdar-auto.ts`, `audit-runner.ts`):**
+  - Added Europe PMC DOI→PMCID lookup with resilient OA PDF fallback when EBI `fullTextXML` returns HTTP 500, multi-location OpenAlex/Unpaywall OA PDF discovery, and `looksLikeBotOrPaywallStub` rejection of HTTP 200 publisher bot/JS stub pages.
+  - Enriched missing canonical `DOI`, `container-title`, and `publisher` onto `finding.resolvedItem` during L1 audit matching so Sharh-lite venue concentration metrics work accurately on PDF manuscripts.
+- **GitHub, Zenodo & Webpage Resolvers (`github.ts`, `zenodo.ts`, `webpage-metadata.ts`, `resolver/index.ts`):**
+  - Routed GitHub/Zenodo URLs and Zenodo DOIs in `resolveIdentifier` with `10.5281/zenodo.<id>` DataCite fallback, stopped bare release tags (`v1.3.0`) and CI bots (`github-actions[bot]`) from overwriting repository titles/authors, and restricted `isDead: true` strictly to HTTP `404`/`410`.
+- **Retraction Notice Links (`OutputPanel.tsx`, `tasnif-ui.ts`):** Fixed `Notice` links on retraction/correction chips so clicks open in the OS browser via `openExternalHref` rather than being swallowed by row `stopPropagation`.
 
 ## [3.1.1] — 2026-12-28 · RIS Export Page-Range Fix
 

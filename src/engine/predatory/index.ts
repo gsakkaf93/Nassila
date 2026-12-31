@@ -180,6 +180,15 @@ export function checkPredatory(items: CslItem[], list?: PredatoryList): Predator
   return flags
 }
 
+export {
+  computePredatoryListCadence,
+  PREDATORY_FRESH_MAX_DAYS,
+  PREDATORY_DUE_MAX_DAYS,
+  type PredatoryCadenceInput,
+  type PredatoryListCadence,
+  type PredatoryRefreshStatus
+} from './cadence'
+
 export function predatoryFlagsToByCitation(flags: PredatoryFlag[]): Record<string, PredatoryFlag> {
   const m: Record<string, PredatoryFlag> = {}
   for (const f of flags) {

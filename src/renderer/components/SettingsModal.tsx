@@ -5,6 +5,7 @@ import { Button } from './ui/button'
 import { Tabs } from './ui/tabs'
 import PredatoryListSettings from './settings/PredatoryListSettings'
 import NotificationSettings from './settings/NotificationSettings'
+import TasnifRiskSettings from './settings/TasnifRiskSettings'
 import LocalModelsSettings from './settings/LocalModelsSettings'
 import SourceFetchSettings from './settings/SourceFetchSettings'
 import StorageSettings from './settings/StorageSettings'
@@ -58,6 +59,7 @@ export default function SettingsModal() {
           {tab === 'general' ? (
             <div className="space-y-2">
               <NotificationSettings />
+              <TasnifRiskSettings />
               <PredatoryListSettings />
               <SourceFetchSettings />
               <StorageSettings />

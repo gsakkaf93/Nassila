@@ -1,5 +1,5 @@
 import type { CslItem, CslItemType, CslName } from '../types'
-import { foldArabicIndicDigits } from '../shared/text'
+import { cleanDoi, foldArabicIndicDigits } from '../shared/text'
 import { parsePlainText } from '../parser/plain-text'
 
 export type InTextCitationKind = 'numeric' | 'author-year' | 'unknown'
@@ -163,6 +163,38 @@ function mapIrEntryType(entryType?: string): CslItemType {
   }
 }
 
+function stripTrailingYearFromTitle(title: string, issuedYear?: number): string {
+  const trimmed = title.trim()
+  if (!trimmed) return trimmed
+  if (issuedYear && Number.isFinite(issuedYear)) {
+    const exactRe = new RegExp(`\\s+${issuedYear}\\.?$`)
+    const stripped = trimmed.replace(exactRe, '').trim()
+    if (stripped.length >= 12) return stripped
+  }
+  return trimmed
+}
+
+function applyInferredNonJournalMetadata(item: CslItem): void {
+  const url = item.URL?.toLowerCase() ?? ''
+  const raw = item._original?.toLowerCase() ?? ''
+  if (item.type === 'article-journal') {
+    if (/kaggle\.com\/datasets\//.test(url)) {
+      item.type = 'dataset'
+    } else if (/eur-lex\.europa\.eu\/eli\//.test(url) || /\bregulation\s*\(eu\)\s*\d{4}\/\d+/.test(raw)) {
+      item.type = 'legislation'
+    } else if (/fda\.gov\/regulatory-information\/|kdigo\.org\/guidelines\/|\[public review draft\]/.test(url + ' ' + raw)) {
+      item.type = 'report'
+    }
+  }
+  if (item.type === 'report' && !item.publisher) {
+    if (/fda\.gov\//.test(url) || /\bfood and drug administration\b/.test(raw)) {
+      item.publisher = 'U.S. Food and Drug Administration'
+    } else if (/kdigo\.org\//.test(url) || /\bkdigo\b/.test(raw)) {
+      item.publisher = 'KDIGO'
+    }
+  }
+}
+
 export function cslItemFromIrEntry(entry: IrBibEntry, index: number): CslItem {
   const csl = entry.csl
   const raw = entry.raw.trim()
@@ -186,7 +218,12 @@ export function cslItemFromIrEntry(entry: IrBibEntry, index: number): CslItem {
     _original: raw
   }
   if (authors.length > 0) item.author = authors
-  if (csl?.title?.trim()) item.title = csl.title.trim()
+  if (csl?.title?.trim()) {
+    item.title = stripTrailingYearFromTitle(
+      csl.title.trim(),
+      Number.isFinite(parsedYear) ? parsedYear : undefined
+    )
+  }
   if (csl?.container_title?.trim()) item['container-title'] = csl.container_title.trim()
   if (csl?.publisher?.trim()) item.publisher = csl.publisher.trim()
   if (csl?.doi?.trim()) item.DOI = csl.doi.trim()
@@ -202,7 +239,69 @@ export function cslItemFromIrEntry(entry: IrBibEntry, index: number): CslItem {
   } else if (csl?.year?.trim()) {
     item.issued = { raw: csl.year.trim() }
   }
+  applyInferredNonJournalMetadata(item)
   return item
+}
+
+function hasUnbalancedOpenParen(s?: string): boolean {
+  if (!s) return false
+  let depth = 0
+  for (let i = 0; i < s.length; i++) {
+    if (s[i] === '(') depth += 1
+    else if (s[i] === ')') depth -= 1
+  }
+  return depth !== 0
+}
+
+function irTitleLooksImplausible(title?: string): boolean {
+  const t = title?.trim()
+  if (!t || t.length < 8) return true
+  if (/^\[?\s*cited\b/i.test(t)) return true
+  if (/^[A-Z][\p{L}'’-]+,\s*[A-Z]\.?$/u.test(t)) return true
+  if (/\bU$/i.test(t) && t.endsWith(' U')) return true
+  if (/^\d{1,4}[A-Z][a-z]/.test(t)) return true
+  return false
+}
+
+function irYearLooksLikeRangeArtifact(year: number | undefined, raw: string): boolean {
+  if (!year) return false
+  const folded = foldArabicIndicDigits(raw)
+  const rangeMatch = folded.match(new RegExp(`\\b${year}\\s*[-–—]\\s*(1[5-9]\\d{2}|20[0-3]\\d)\\b`))
+  if (!rangeMatch) return false
+  const withoutRange = folded.replace(rangeMatch[0], '')
+  return /\b(19|20)\d{2}\b/.test(withoutRange)
+}
+
+function mergeIrWithPlainFallback(irItem: CslItem, fallback: CslItem): CslItem {
+  const merged: CslItem = { ...irItem }
+  const irDoiBroken = hasUnbalancedOpenParen(irItem.DOI)
+  if ((!merged.DOI || irDoiBroken) && fallback.DOI) {
+    merged.DOI = cleanDoi(fallback.DOI)
+  } else if (merged.DOI) {
+    merged.DOI = cleanDoi(merged.DOI)
+  }
+  if (irTitleLooksImplausible(merged.title) && fallback.title && !irTitleLooksImplausible(fallback.title)) {
+    merged.title = fallback.title
+  }
+  if ((!merged.author || merged.author.length === 0) && fallback.author?.length) {
+    merged.author = fallback.author
+  }
+  const irYear = merged.issued?.['date-parts']?.[0]?.[0]
+  if (
+    (!merged.issued || (typeof irYear === 'number' && irYearLooksLikeRangeArtifact(irYear, irItem._original ?? ''))) &&
+    fallback.issued
+  ) {
+    merged.issued = fallback.issued
+  }
+  if (!merged.URL && fallback.URL) merged.URL = fallback.URL
+  if (!merged.PMID && fallback.PMID) merged.PMID = fallback.PMID
+  if (!merged.PMCID && fallback.PMCID) merged.PMCID = fallback.PMCID
+  if (!merged.ISBN && fallback.ISBN) merged.ISBN = fallback.ISBN
+  if (!merged['container-title'] && fallback['container-title']) merged['container-title'] = fallback['container-title']
+  if (!merged.volume && fallback.volume) merged.volume = fallback.volume
+  if (!merged.issue && fallback.issue) merged.issue = fallback.issue
+  if (!merged.page && fallback.page) merged.page = fallback.page
+  return merged
 }
 
 export async function bibEntriesFromDocumentIr(ir: DocumentIr): Promise<BibEntryLike[]> {
@@ -214,7 +313,23 @@ export async function bibEntriesFromDocumentIr(ir: DocumentIr): Promise<BibEntry
     const entry = rawEntries[i]!
     const hasRichCsl = Boolean(entry.csl && (entry.csl.title || entry.csl.doi || (entry.csl.authors?.length ?? 0) > 0))
     if (hasRichCsl) {
-      results.push({ key: entry.key, raw: entry.raw, item: cslItemFromIrEntry(entry, i) })
+      const irItem = cslItemFromIrEntry(entry, i)
+      const irYear = irItem.issued?.['date-parts']?.[0]?.[0]
+      const needsRepair =
+        entry.raw.trim().length >= 25 &&
+        (irTitleLooksImplausible(irItem.title) ||
+          !irItem.author?.length ||
+          hasUnbalancedOpenParen(irItem.DOI) ||
+          (typeof irYear === 'number' && irYearLooksLikeRangeArtifact(irYear, entry.raw)))
+      if (needsRepair) {
+        const parsed = await parsePlainText(entry.raw)
+        const fallback = parsed.items[0]
+        if (fallback) {
+          results.push({ key: entry.key, raw: entry.raw, item: mergeIrWithPlainFallback(irItem, fallback) })
+          continue
+        }
+      }
+      results.push({ key: entry.key, raw: entry.raw, item: irItem })
       continue
     }
     const parsed = await parsePlainText(entry.raw)

@@ -23,25 +23,56 @@ describe('Raqim Web metadata resolver (webpage-metadata.ts)', () => {
     )
   })
 
-  it('handles invalid metadata or unresolvable URLs cleanly', async () => {
-    vi.spyOn(urlResolver, 'fetchUrlMetadata').mockResolvedValue(null)
+  it('marks HTTP 404/410 as dead, and does not mislabel timeout or 403 bot walls as dead', async () => {
+    vi.spyOn(urlResolver, 'fetchUrlMetadataDetailed').mockResolvedValueOnce({
+      item: null,
+      status: 404,
+      diagnostic: {
+        url: 'https://invalid-dead-site.com/foo',
+        host: 'invalid-dead-site.com',
+        kind: 'not_found',
+        status: 404,
+        message: 'HTTP 404 not found'
+      }
+    })
 
-    const result = await resolveWebpageMetadata('https://invalid-dead-site.com/foo')
-
-    expect(result.url).toBe('https://invalid-dead-site.com/foo')
-    expect(result.item).toBeNull()
-    expect(result.health.isDead).toBe(true)
-    expect(result.health.waybackUrl).toBe(
+    const dead = await resolveWebpageMetadata('https://invalid-dead-site.com/foo')
+    expect(dead.url).toBe('https://invalid-dead-site.com/foo')
+    expect(dead.item).toBeNull()
+    expect(dead.health.isDead).toBe(true)
+    expect(dead.health.status).toBe(404)
+    expect(dead.health.waybackUrl).toBe(
       'https://web.archive.org/web/*/https://invalid-dead-site.com/foo'
     )
+
+    vi.spyOn(urlResolver, 'fetchUrlMetadataDetailed').mockResolvedValueOnce({
+      item: null,
+      status: 403,
+      diagnostic: {
+        url: 'https://bot-walled.example.org/paper',
+        host: 'bot-walled.example.org',
+        kind: 'http_error',
+        status: 403,
+        message: 'HTTP 403 fetching webpage metadata'
+      }
+    })
+
+    const botWalled = await resolveWebpageMetadata('https://bot-walled.example.org/paper')
+    expect(botWalled.health.ok).toBe(false)
+    expect(botWalled.health.status).toBe(403)
+    expect(botWalled.health.isDead).toBe(false)
+    expect(botWalled.health.diagnostics?.[0]?.kind).toBe('http_error')
   })
 
   it('resolves valid webpage HTML metadata into a CslItem and host profile', async () => {
-    vi.spyOn(urlResolver, 'fetchUrlMetadata').mockResolvedValue({
-      title: 'Understanding Quantum Computing',
-      author: [{ family: 'Smith', given: 'Alice' }],
-      publisher: 'techblog.com',
-      abstract: 'A deep dive into quantum algorithms.'
+    vi.spyOn(urlResolver, 'fetchUrlMetadataDetailed').mockResolvedValueOnce({
+      status: 200,
+      item: {
+        title: 'Understanding Quantum Computing',
+        author: [{ family: 'Smith', given: 'Alice' }],
+        publisher: 'techblog.com',
+        abstract: 'A deep dive into quantum algorithms.'
+      }
     })
 
     const result = await resolveWebpageMetadata('https://techblog.com/quantum')

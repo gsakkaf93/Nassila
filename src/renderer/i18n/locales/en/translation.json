@@ -108,6 +108,24 @@
     "tabsAria": "Settings sections",
     "tabGeneral": "General",
     "tabLocalModels": "Passage grounding",
+    "tasnif": {
+      "title": "Tasnif Risk & currency",
+      "subtitle": "Configure non-blocking reference age advisories and optional local self-citation matching.",
+      "profileLabel": "Discipline profile",
+      "profiles": {
+        "general": "General (balanced)",
+        "stem_clinical": "STEM & Clinical",
+        "humanities_legal": "Humanities & Legal"
+      },
+      "profileHints": {
+        "general": "Shows a gentle note only when more than half of dated references are older than 10 years (10+ dated references).",
+        "stem_clinical": "Flags fewer than 35% references within 5 years or more than 35% older than 10 years (10+ dated references).",
+        "humanities_legal": "Informational age statistics only — zero currency warnings for historical or legal scholarship."
+      },
+      "authorsLabel": "Manuscript authors (optional)",
+      "authorsPlaceholder": "One name per line, or comma-separated (e.g. Tariq Al-Ghamdi, J. Smith)",
+      "authorsHint": "Stored locally only. Used to report self-citation counts with family + initial matching (no percentage warnings under 10 references)."
+    },
     "sourceFetch": {
       "title": "Manuscript source fetch",
       "subtitle": "Used during manuscript audit to locate open-access full text for cited DOIs. Registry abstracts still work without this.",
@@ -449,6 +467,7 @@
     "filter": {
       "all": "All",
       "issues": "Issues",
+      "risk": "Risk",
       "predatory": "Predatory",
       "duplicates": "Duplicates",
       "no-doi": "No DOI"
@@ -553,7 +572,25 @@
     "originLabel": "Origin",
     "originBundled": "Bundled snapshot",
     "originDownloaded": "Downloaded from mirror",
-    "bundledNote": "Using the bundled offline predatory journal baseline. Remote list sync arrives in 3.2.0."
+    "entriesLabel": "Entries",
+    "ageLabel": "List age",
+    "ageDays_one": "{{count}} day old",
+    "ageDays_other": "{{count}} days old",
+    "lastCheckedLabel": "Last checked",
+    "checkStatus": "Refresh status",
+    "checking": "Checking…",
+    "statusRefreshed": "Predatory list status refreshed",
+    "statusRefreshFailed": "Could not refresh predatory list status",
+    "cadence": {
+      "fresh": "Fresh",
+      "due": "Refresh due",
+      "stale": "Stale",
+      "bundled_only": "Bundled only"
+    },
+    "freshNote": "Your downloaded list is current (within the 30-day cadence).",
+    "dueNote": "Your list is 31–90 days old; consider refreshing when convenient.",
+    "staleNote": "Your list is older than 90 days; refreshing is recommended before submission.",
+    "bundledNote": "Using the bundled offline predatory journal baseline. Refresh status after updating the list."
   },
   "validationMessages": {
     "missingTitle": "Missing title",
@@ -912,5 +949,59 @@
     "dedupeSummary": "Duplicate references merged: {{merged}} · ambiguous pairs kept separate: {{ambiguous}}",
     "exportSubmissionBundle": "Export submission integrity bundle…",
     "submissionBundleExported": "Submission integrity bundle saved"
+  },
+  "tasnif": {
+    "strip": {
+      "ariaLabel": "Reference risk and currency summary",
+      "within5y": "Last 5y: {{pct}}%",
+      "noDates": "No Gregorian dates",
+      "medianAge": "Median age: {{years}}y",
+      "hijriCount": "Hijri: {{count}}",
+      "selfCitePct": "Self-cites: {{pct}}% ({{count}})",
+      "selfCiteCount": "Self-cites: {{count}}",
+      "journalConcentration": "Top journal: {{journal}} ({{pct}}%)",
+      "riskFlags": "Risk flags: {{count}}"
+    },
+    "advisories": {
+      "generalOlder10y": "{{pct}}% of dated references are older than 10 years.",
+      "stemLowRecent": "Only {{pct}}% of dated references are within 5 years (STEM/Clinical).",
+      "stemHighOlder10y": "{{pct}}% of dated references are older than 10 years (STEM/Clinical)."
+    },
+    "retraction": {
+      "retracted": "Retracted",
+      "withdrawn": "Withdrawn",
+      "expressionOfConcern": "Expression of concern",
+      "correction": "Correction",
+      "none": "No retraction signal",
+      "noticeLink": "Notice",
+      "metaDate": "issued {{date}}",
+      "metaDoi": "notice DOI: {{doi}}",
+      "explainRetracted": "This work has been retracted{{meta}}. Do not rely on its findings without reviewing the retraction notice.",
+      "explainWithdrawn": "This work was withdrawn or pulled by its publisher or repository{{meta}}. Verify its status before citing.",
+      "explainExpressionOfConcern": "The publisher issued an Expression of Concern for this work{{meta}}. Open the notice to check ongoing integrity questions.",
+      "explainCorrection": "A published correction (erratum/corrigendum) was issued for this work{{meta}}. Click Notice to check whether cited numbers, methods, or conclusions were revised."
+    },
+    "preprint": {
+      "chip": "Published version",
+      "title": "Published version available for this preprint",
+      "foundInJournal": "Matched in {{journal}} ({{pct}}% match). Confirm before updating.",
+      "foundGeneric": "Matched published record ({{pct}}% match). Confirm before updating.",
+      "confirmApply": "Confirm & update"
+    },
+    "diagnostics": {
+      "rateLimited": "Rate-limited",
+      "timeout": "Timed out",
+      "transientHttp": "Temporary error",
+      "ssrfBlocked": "Blocked URL",
+      "httpDisallowed": "HTTP blocked",
+      "hint": "Registry fetch was interrupted or blocked by policy; retry when available."
+    },
+    "sharh": {
+      "title": "Tasnif Risk & currency",
+      "within5y": "Within 5 years",
+      "medianAge": "Median age (y)",
+      "retracted": "Retracted / withdrawn",
+      "preprintUpgrades": "Preprint upgrades"
+    }
   }
 }

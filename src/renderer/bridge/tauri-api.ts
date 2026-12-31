@@ -67,23 +67,70 @@ async function encodeBodyBase64(body?: BodyInit | null): Promise<string | undefi
   return undefined
 }
 
+function hasPdfMagicBytes(bytes: Uint8Array): boolean {
+  // Scan up to the first 16 bytes to skip optional UTF-8 BOM or leading whitespace.
+  const limit = Math.min(bytes.length, 16)
+  for (let i = 0; i + 4 < limit; i++) {
+    if (
+      bytes[i] === 0x25 && // %
+      bytes[i + 1] === 0x50 && // P
+      bytes[i + 2] === 0x44 && // D
+      bytes[i + 3] === 0x46 && // F
+      bytes[i + 4] === 0x2d // -
+    ) {
+      return true
+    }
+  }
+  return false
+}
+
+function makeAbortError(reason?: unknown): Error {
+  if (reason instanceof Error) return reason
+  const err = new Error(typeof reason === 'string' && reason ? reason : 'Request aborted')
+  err.name = 'AbortError'
+  return err
+}
+
 async function tauriProxyFetch(
   input: string | URL,
   init: RequestInit = {},
   allowHttp = false,
-  maxBytes?: number
+  maxBytes?: number,
+  timeoutMs?: number
 ): Promise<Response> {
+  const signal = init.signal ?? undefined
+  if (signal?.aborted) {
+    throw makeAbortError(signal.reason)
+  }
+
   const url = typeof input === 'string' ? input : input.toString()
-  const resp = await invoke<ProxyFetchResponse>('http_proxy_fetch', {
+  const invokePromise = invoke<ProxyFetchResponse>('http_proxy_fetch', {
     request: {
       url,
       method: init.method ?? 'GET',
       headers: headersToPairs(init.headers),
       bodyBase64: await encodeBodyBase64(init.body),
       allowHttp,
-      maxBytes
+      maxBytes,
+      timeoutMs
     }
   })
+
+  let resp: ProxyFetchResponse
+  if (signal) {
+    let onAbort: (() => void) | undefined
+    const abortPromise = new Promise<never>((_, reject) => {
+      onAbort = () => reject(makeAbortError(signal.reason))
+      signal.addEventListener('abort', onAbort, { once: true })
+    })
+    try {
+      resp = await Promise.race([invokePromise, abortPromise])
+    } finally {
+      if (onAbort) signal.removeEventListener('abort', onAbort)
+    }
+  } else {
+    resp = await invokePromise
+  }
 
   const bytes = base64ToBytes(resp.bodyBase64)
   const responseHeaders = new Headers()
@@ -121,7 +168,9 @@ export function isTauriRuntime(): boolean {
 export function installTauriBridge(): void {
   if (!isTauriRuntime()) return
 
-  setFetchTransport((input, init) => tauriProxyFetch(input, init, false))
+  setFetchTransport((input, init, policy) =>
+    tauriProxyFetch(input, init, policy?.allowHttp ?? false, undefined, policy?.timeoutMs)
+  )
 
   const bundledPredatoryPromise = import('../../engine/predatory/data.json').then(
     (m) => m.default as unknown as PredatoryList
@@ -177,8 +226,12 @@ export function installTauriBridge(): void {
         if (!resp.ok) return { url: resp.url, contentType: null, kind: 'unknown', text: '', blocked: true, status: resp.status }
         const contentType = resp.headers.get('content-type')
         const lower = (contentType ?? '').toLowerCase()
-        if (lower.includes('application/pdf')) return { url: resp.url, contentType, kind: 'pdf', pdfBytes: await resp.arrayBuffer() }
-        const text = await resp.text()
+        const pdfBytes = await resp.arrayBuffer()
+        const bytes = new Uint8Array(pdfBytes)
+        if (lower.includes('application/pdf') || hasPdfMagicBytes(bytes)) {
+          return { url: resp.url, contentType, kind: 'pdf', pdfBytes }
+        }
+        const text = new TextDecoder().decode(bytes)
         const kind = lower.includes('xml') || text.trimStart().startsWith('<?xml') ? 'jats' : lower.includes('html') || /<\/(html|body)>/i.test(text) ? 'html' : 'unknown'
         return { url: resp.url, contentType, kind, text }
       } catch {

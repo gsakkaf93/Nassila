@@ -16,6 +16,7 @@ import { verifyUnifiedRegistryWithPatches } from '../../engine/verifier/verify-a
 import { applyVerificationMismatches } from '../../engine/verifier/apply-mismatches'
 import { partitionMismatches } from '../../engine/verifier/mismatch-kind'
 import { stripHtml } from '../../engine/shared/text'
+import { applyPreprintUpgradeToCitation } from '../utils/tasnif-ui'
 import type { CslItem, ExportFormat, InputFormat, ValidationIssue } from '../../engine/types'
 import { MAX_VERIFICATION_ITEMS } from '../../shared/verification-limits'
 
@@ -30,6 +31,13 @@ function inputFormatFromFileExtension(ext: string | undefined): InputFormat | un
 
 export function useCitationEngine() {
   const verificationRequestIdRef = useRef(0)
+  const verificationAbortRef = useRef<AbortController | null>(null)
+
+  const abortInFlightVerification = useCallback(() => {
+    verificationRequestIdRef.current += 1
+    verificationAbortRef.current?.abort()
+    verificationAbortRef.current = null
+  }, [])
 
   const syncDerived = useCallback(
     (items: CslItem[], styleId: string | null, overrides?: { issues?: ValidationIssue[]; statuses?: Record<string, CitationStatus> }) => {
@@ -49,16 +57,19 @@ export function useCitationEngine() {
   const refreshVerification = useCallback(
     async (items: CslItem[]) => {
       const store = useCitationStore.getState()
-      const requestId = ++verificationRequestIdRef.current
+      abortInFlightVerification()
+      const requestId = verificationRequestIdRef.current
       if (store.networkStatus !== 'online' || items.length === 0) {
         store.setVerificationMismatches([])
         store.setRegistryLayers({})
         return
       }
+      const controller = new AbortController()
+      verificationAbortRef.current = controller
       try {
         const { nextCitations, remainingMismatches, layersByCitationId } =
-          await verifyUnifiedRegistryWithPatches(items, MAX_VERIFICATION_ITEMS)
-        if (requestId !== verificationRequestIdRef.current) return
+          await verifyUnifiedRegistryWithPatches(items, MAX_VERIFICATION_ITEMS, controller.signal)
+        if (controller.signal.aborted || requestId !== verificationRequestIdRef.current) return
         if (nextCitations.some((c, i) => c !== items[i])) {
           useCitationStore.getState().setCitations(nextCitations, 'accept-verification', 'Apply registry fields from verification')
           syncDerived(nextCitations, useCitationStore.getState().selectedStyleId)
@@ -75,13 +86,17 @@ export function useCitationEngine() {
         latest.setRegistryLayers(nextLayers)
         latest.setVerificationMismatches(remainingMismatches.filter((m) => validIds.has(m.citationId)))
       } catch {
-        if (requestId === verificationRequestIdRef.current) {
+        if (!controller.signal.aborted && requestId === verificationRequestIdRef.current) {
           useCitationStore.getState().setVerificationMismatches([])
           useCitationStore.getState().setRegistryLayers({})
         }
+      } finally {
+        if (verificationAbortRef.current === controller) {
+          verificationAbortRef.current = null
+        }
       }
     },
-    [syncDerived]
+    [abortInFlightVerification, syncDerived]
   )
 
   const applyDerivedState = useCallback(
@@ -205,8 +220,12 @@ export function useCitationEngine() {
   )
 
   const runAutocorrect = useCallback(
-    async (useOnline = true) => {
+    async (useOnline = true, options?: { skipVerification?: boolean }) => {
       const store = useCitationStore.getState()
+      if (useOnline) {
+        // Cancel any background verification from initial import before running online enhance.
+        abortInFlightVerification()
+      }
       const preIssues = validateCitations(store.citations, store.selectedStyleId ?? undefined)
       const preCount = new Map<string, number>()
       for (const issue of preIssues) preCount.set(issue.citationId, (preCount.get(issue.citationId) ?? 0) + 1)
@@ -244,10 +263,14 @@ export function useCitationEngine() {
         const has = postCount.get(item.id) ?? 0
         statuses[item.id] = has === 0 ? 'fixed' : had > has ? 'partially-fixed' : 'has-issues'
       }
-      applyDerivedState(allCorrected, latest.selectedStyleId, { issues: postIssues, statuses })
+      if (options?.skipVerification) {
+        syncDerived(allCorrected, latest.selectedStyleId, { issues: postIssues, statuses })
+      } else {
+        applyDerivedState(allCorrected, latest.selectedStyleId, { issues: postIssues, statuses })
+      }
       return allLog
     },
-    [applyDerivedState]
+    [abortInFlightVerification, applyDerivedState, syncDerived]
   )
 
   const cleanAndVerifyAll = useCallback(
@@ -274,14 +297,13 @@ export function useCitationEngine() {
       const duplicates = useCitationStore.getState().duplicates.length
 
       // 2. Deterministic autocorrect (+ online metadata & missing-DOI pass when online)
+      // Skip fire-and-forget background verification here so step 3 runs ONE clean pass.
       onStage?.('autocorrect')
-      const preLog = await runAutocorrect(online)
+      const preLog = await runAutocorrect(online, { skipVerification: true })
       if (online) onStage?.('dois')
       const afterCitations = useCitationStore.getState().citations
-      const afterDois = afterCitations.filter((c) => Boolean(c.DOI?.trim())).length
-      const doisFound = Math.max(0, afterDois - beforeDois)
 
-      // 3. Registry verify (awaited explicitly so caller toast has final mismatch count)
+      // 3. Registry verify (awaited explicitly so caller toast has final counts + backfilled DOIs/journals)
       let verified = 0
       let mismatches = useCitationStore.getState().verificationMismatches.length
       if (online && afterCitations.length > 0) {
@@ -291,8 +313,12 @@ export function useCitationEngine() {
         mismatches = useCitationStore.getState().verificationMismatches.length
       }
 
+      const finalCitations = useCitationStore.getState().citations
+      const afterDois = finalCitations.filter((c) => Boolean(c.DOI?.trim())).length
+      const doisFound = Math.max(0, afterDois - beforeDois)
+
       return {
-        total: useCitationStore.getState().citations.length,
+        total: finalCitations.length,
         autocorrected: preLog.length,
         doisFound,
         verified,
@@ -340,6 +366,27 @@ export function useCitationEngine() {
       if (!mismatch) return
       const nextItems = applyVerificationMismatches(store.citations, [mismatch], { applyConflictingTitlePatch: true })
       commitCitations(nextItems, 'accept-verification', 'Apply registry title')
+    },
+    [commitCitations]
+  )
+
+  const applyPreprintUpgrade = useCallback(
+    (citationId: string) => {
+      const store = useCitationStore.getState()
+      const target = store.citations.find((item) => item.id === citationId)
+      const suggestion = store.registryLayerByCitationId[citationId]?.preprintUpgrade
+      if (!target || !suggestion) return false
+      const upgraded = applyPreprintUpgradeToCitation(target, suggestion)
+      const nextItems = store.citations.map((item) => (item.id === citationId ? upgraded : item))
+      const prevLayer = store.registryLayerByCitationId[citationId]
+      if (prevLayer) {
+        const nextLayers = { ...store.registryLayerByCitationId }
+        const { preprintUpgrade: _removed, ...rest } = prevLayer
+        nextLayers[citationId] = rest
+        store.setRegistryLayers(nextLayers)
+      }
+      commitCitations(nextItems, 'accept-verification', 'Apply published version for preprint')
+      return true
     },
     [commitCitations]
   )
@@ -399,6 +446,7 @@ export function useCitationEngine() {
     findMissingDoi,
     resolveDoiForCitation,
     applyRegistryTitleForMismatch,
+    applyPreprintUpgrade,
     refreshVerification,
     exportCitations,
     availableStyles: AVAILABLE_STYLES

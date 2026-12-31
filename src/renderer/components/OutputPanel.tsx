@@ -2,9 +2,14 @@ import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { LuX } from 'react-icons/lu'
 import { useCitationStore, type CitationStatus } from '../stores/citation-store'
+import { useAppSettingsStore } from '../stores/app-settings-store'
 import { useShellStore } from '../stores/shell-store'
 import { requestConfirm } from '../stores/confirm-store'
 import { stripHtml } from '../../engine/shared/text'
+import {
+  computeCitationAge,
+  computeSelfCitationAndConcentration
+} from '../../engine/tasnif/citation-metrics'
 import { useAppCommands } from '../hooks/use-app-commands'
 import { useCitationEngine } from '../hooks/use-citation-engine'
 import { duplicateColors } from '../utils/duplicate-colors'
@@ -15,6 +20,15 @@ import {
   matchesOutputFilter,
   type OutputListFilter
 } from '../utils/output-filters'
+import {
+  doiHref,
+  formatRetractionExplanation,
+  hasTasnifRiskFlag,
+  openExternalHref,
+  retractionBadgeClass,
+  retractionLabelKey,
+  summarizeFetchDiagnostics
+} from '../utils/tasnif-ui'
 import type { CslDate } from '../../engine/types'
 import { authorPreviewLimits } from '../utils/author-preview'
 import { bibliographyTaskMessage } from '../utils/bibliography-task-message'
@@ -61,14 +75,22 @@ export default function OutputPanel() {
   const selectedStyleId = useCitationStore((s) => s.selectedStyleId)
   const issues = useCitationStore((s) => s.issues)
   const verificationMismatches = useCitationStore((s) => s.verificationMismatches)
+  const registryLayerByCitationId = useCitationStore((s) => s.registryLayerByCitationId)
   const citationStatuses = useCitationStore((s) => s.citationStatuses)
   const duplicateGroupByCitation = useCitationStore((s) => s.duplicateGroupByCitation)
   const predatoryByCitation = useCitationStore((s) => s.predatoryByCitation)
   const networkStatus = useCitationStore((s) => s.networkStatus)
   const deleteCitation = useCitationStore((s) => s.deleteCitation)
   const keepDuplicateCitation = useCitationStore((s) => s.keepDuplicateCitation)
-  const { findMissingDoi } = useCitationEngine()
+  const disciplineProfile = useAppSettingsStore((s) => s.disciplineProfile)
+  const manuscriptAuthors = useAppSettingsStore((s) => s.manuscriptAuthors)
+  const initializeSettings = useAppSettingsStore((s) => s.initialize)
+  const { findMissingDoi, applyPreprintUpgrade } = useCitationEngine()
   const { copyFormattedBibliography } = useAppCommands()
+
+  useEffect(() => {
+    void initializeSettings()
+  }, [initializeSettings])
 
   useEffect(() => {
     setListFilter(raqimListFilter ?? 'all')
@@ -142,9 +164,30 @@ export default function OutputPanel() {
       issues,
       citationStatuses,
       predatoryByCitation,
-      duplicateGroupByCitation
+      duplicateGroupByCitation,
+      registryLayerByCitationId
     }),
-    [issues, citationStatuses, predatoryByCitation, duplicateGroupByCitation]
+    [issues, citationStatuses, predatoryByCitation, duplicateGroupByCitation, registryLayerByCitationId]
+  )
+
+  const ageReport = useMemo(
+    () => computeCitationAge(citations, { profile: disciplineProfile }),
+    [citations, disciplineProfile]
+  )
+
+  const selfReport = useMemo(
+    () => computeSelfCitationAndConcentration(citations, { manuscriptAuthors }),
+    [citations, manuscriptAuthors]
+  )
+
+  const riskFlagCount = useMemo(
+    () => citations.filter((c) => hasTasnifRiskFlag(registryLayerByCitationId[c.id])).length,
+    [citations, registryLayerByCitationId]
+  )
+
+  const journalConcentrationAdvisory = useMemo(
+    () => selfReport.advisories.find((a) => a.code === 'journal-concentration-high') ?? null,
+    [selfReport.advisories]
   )
 
   const displayEntries = useMemo(
@@ -159,13 +202,10 @@ export default function OutputPanel() {
     [citations, listFilter, searchQuery, filterCtx]
   )
 
-  const FILTER_OPTIONS: OutputListFilter[] = [
-    'all',
-    'issues',
-    'predatory',
-    'duplicates',
-    'no-doi'
-  ]
+  const FILTER_OPTIONS: OutputListFilter[] =
+    riskFlagCount > 0 || listFilter === 'risk'
+      ? ['all', 'issues', 'risk', 'predatory', 'duplicates', 'no-doi']
+      : ['all', 'issues', 'predatory', 'duplicates', 'no-doi']
 
   const getStatus = (citationId: string): CitationStatus =>
     getCitationStatus(citationId, citationStatuses, issues)
@@ -250,6 +290,78 @@ export default function OutputPanel() {
         </div>
       )}
 
+      {citations.length > 0 && (
+        <div
+          className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-border bg-surface/60 px-4 py-1.5 text-[11px] text-muted-foreground"
+          aria-label={t('tasnif.strip.ariaLabel')}
+        >
+          {ageReport.datedCount > 0 ? (
+            <span className="tabular-nums">
+              {t('tasnif.strip.within5y', { pct: ageReport.within5Years.pct })}
+            </span>
+          ) : (
+            <span>{t('tasnif.strip.noDates')}</span>
+          )}
+          {ageReport.medianAge !== null ? (
+            <span className="border-s border-border ps-3 tabular-nums">
+              {t('tasnif.strip.medianAge', { years: ageReport.medianAge })}
+            </span>
+          ) : null}
+          {ageReport.hijriCount > 0 ? (
+            <span className="border-s border-border ps-3 tabular-nums">
+              {t('tasnif.strip.hijriCount', { count: ageReport.hijriCount })}
+            </span>
+          ) : null}
+          {selfReport.manuscriptAuthorsConfigured ? (
+            <span
+              className={`border-s border-border ps-3 tabular-nums ${
+                selfReport.level === 'high' ? 'font-medium text-verdict-warn' : ''
+              }`}
+            >
+              {selfReport.exactPct !== null
+                ? t('tasnif.strip.selfCitePct', {
+                    pct: selfReport.exactPct,
+                    count: selfReport.exactCount
+                  })
+                : t('tasnif.strip.selfCiteCount', { count: selfReport.exactCount })}
+            </span>
+          ) : null}
+          {journalConcentrationAdvisory && selfReport.topJournal ? (
+            <span className="rounded bg-verdict-warn-soft px-1.5 py-0.5 font-medium text-verdict-warn tabular-nums">
+              {t('tasnif.strip.journalConcentration', {
+                journal: selfReport.topJournal.displayName,
+                pct: selfReport.topJournal.sharePct ?? 0
+              })}
+            </span>
+          ) : null}
+          {riskFlagCount > 0 ? (
+            <button
+              type="button"
+              onClick={() => onListFilterChange(listFilter === 'risk' ? 'all' : 'risk')}
+              className="rounded bg-verdict-fail-soft px-1.5 py-0.5 font-medium text-verdict-fail tabular-nums hover:opacity-90"
+            >
+              {t('tasnif.strip.riskFlags', { count: riskFlagCount })}
+            </button>
+          ) : null}
+          {ageReport.advisories.map((adv) => (
+            <span
+              key={adv.code}
+              className={`rounded px-1.5 py-0.5 text-[11px] ${
+                adv.severity === 'warning'
+                  ? 'bg-verdict-warn-soft text-verdict-warn'
+                  : 'bg-surface text-muted-foreground'
+              }`}
+            >
+              {adv.code === 'age-general-older-10y'
+                ? t('tasnif.advisories.generalOlder10y', { pct: ageReport.olderThan10Years.pct })
+                : adv.code === 'age-stem-low-recent'
+                  ? t('tasnif.advisories.stemLowRecent', { pct: ageReport.within5Years.pct })
+                  : t('tasnif.advisories.stemHighOlder10y', { pct: ageReport.olderThan10Years.pct })}
+            </span>
+          ))}
+        </div>
+      )}
+
       {taskMessage ? (
         <div className="shrink-0 border-b border-border bg-muted/30" role="status" aria-live="polite">
           <p className="flex items-center gap-2 px-4 py-2 text-sm text-foreground">
@@ -316,6 +428,13 @@ export default function OutputPanel() {
               const duplicateMarker = duplicateGroupByCitation[item.id]
               const duplicateStyle = duplicateMarker ? duplicateColors(duplicateMarker.colorIndex) : null
               const predatoryFlag = predatoryByCitation[item.id]
+              const registryLayer = registryLayerByCitationId[item.id]
+              const retraction =
+                registryLayer?.retraction && registryLayer.retraction.status !== 'none'
+                  ? registryLayer.retraction
+                  : null
+              const preprintUpgrade = registryLayer?.preprintUpgrade ?? null
+              const diagnosticChips = summarizeFetchDiagnostics(registryLayer?.diagnostics)
               const accessedLabel = item.accessed ? formatAccessedForDisplay(item.accessed) : ''
               const authorCount = item.author?.length ?? 0
               const { maxShown, etAlThreshold } = authorPreviewLimits(selectedStyleId)
@@ -323,6 +442,7 @@ export default function OutputPanel() {
                 status === 'has-issues' ||
                 status === 'partially-fixed' ||
                 !!predatoryFlag ||
+                !!retraction ||
                 !!duplicateMarker ||
                 itemMismatches.length > 0
 
@@ -441,6 +561,41 @@ export default function OutputPanel() {
                               : t('predatoryPanel.badgeSuspicious')}
                           </span>
                         )}
+                        {retraction && (
+                          <span
+                            className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-xs font-semibold ${retractionBadgeClass(retraction.status)}`}
+                            title={formatRetractionExplanation(retraction, t)}
+                          >
+                            <span>{t(retractionLabelKey(retraction.status))}</span>
+                            {retraction.noticeDoi ? (
+                              <a
+                                href={doiHref(retraction.noticeDoi)}
+                                target="_blank"
+                                rel="noreferrer"
+                                dir="ltr"
+                                title={formatRetractionExplanation(retraction, t)}
+                                className="font-mono text-[10px] underline underline-offset-2 hover:opacity-80"
+                                onClick={(e) => {
+                                  const href = doiHref(retraction.noticeDoi!)
+                                  if (openExternalHref(href)) {
+                                    e.preventDefault()
+                                  }
+                                }}
+                              >
+                                {t('tasnif.retraction.noticeLink')}
+                              </a>
+                            ) : null}
+                          </span>
+                        )}
+                        {diagnosticChips.map((chip) => (
+                          <span
+                            key={chip.kind}
+                            className="rounded bg-surface px-1.5 py-0.5 text-[11px] text-muted-foreground"
+                            title={t('tasnif.diagnostics.hint')}
+                          >
+                            {t(chip.labelKey)}
+                          </span>
+                        ))}
                         {itemMismatches.length > 0 && (
                           <span className="rounded bg-verdict-warn-soft px-1.5 py-0.5 text-xs font-semibold text-verdict-warn">
                             {t('outputPanel.registryMismatchBadge', { count: itemMismatches.length })}
@@ -530,6 +685,45 @@ export default function OutputPanel() {
                               {t('outputPanel.moreIssues', { count: itemIssues.length - 3 })}
                             </p>
                           )}
+                        </div>
+                      )}
+                      {preprintUpgrade && (
+                        <div className="mt-1.5 ms-4 flex flex-wrap items-center justify-between gap-2 border-s-2 border-accent-warm bg-accent-warm-soft/70 px-2.5 py-1.5 text-xs">
+                          <div className="min-w-0 flex-1">
+                            <p className="font-medium text-accent-warm">
+                              {t('tasnif.preprint.title')}
+                            </p>
+                            <p className="mt-0.5 text-[11px] text-foreground/85">
+                              {preprintUpgrade.publishedItem?.['container-title']
+                                ? t('tasnif.preprint.foundInJournal', {
+                                    journal: preprintUpgrade.publishedItem['container-title'],
+                                    pct: Math.round(preprintUpgrade.confidence * 100)
+                                  })
+                                : t('tasnif.preprint.foundGeneric', {
+                                    pct: Math.round(preprintUpgrade.confidence * 100)
+                                  })}
+                              {preprintUpgrade.publishedDoi ? (
+                                <a
+                                  href={doiHref(preprintUpgrade.publishedDoi)}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  dir="ltr"
+                                  className="ms-1.5 font-mono text-[10px] underline underline-offset-2 hover:opacity-80"
+                                >
+                                  {preprintUpgrade.publishedDoi}
+                                </a>
+                              ) : null}
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            className="shrink-0 rounded border border-accent-warm/40 bg-background px-2 py-1 text-[11px] font-medium text-accent-warm hover:bg-accent-warm-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                            onClick={() => {
+                              applyPreprintUpgrade(item.id)
+                            }}
+                          >
+                            {t('tasnif.preprint.confirmApply')}
+                          </button>
                         </div>
                       )}
                       {itemMismatches.length > 0 && (

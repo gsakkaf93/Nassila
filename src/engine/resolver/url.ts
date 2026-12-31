@@ -1,15 +1,29 @@
 import type { CslItem, CslName } from '../types'
-import { fetchWithPolicy, readTextResponse, validateExternalUrl } from '../network/http'
+import {
+  classifyFetchError,
+  fetchWithPolicy,
+  readTextResponse,
+  validateExternalUrl,
+  type FetchDiagnostic
+} from '../network/http'
 import { cleanDoi, stripHtml } from '../shared/text'
 
 const MAX_HTML_BYTES = 2 * 1024 * 1024
+
+export interface UrlMetadataDetailedResult {
+  item: Partial<CslItem> | null
+  status?: number
+  contentType?: string | null
+  finalUrl?: string
+  diagnostic?: FetchDiagnostic
+}
 
 export async function resolveUrl(url: string): Promise<CslItem | null> {
   try {
     const doiMatch = url.match(/\b(10\.\d{4,}\/[^\s&?#]+)/i)
     if (doiMatch) {
       const { resolveDoi } = await import('./crossref')
-      return resolveDoi(doiMatch[1])
+      return resolveDoi(cleanDoi(doiMatch[1]))
     }
 
     const response = await fetchHtmlResponse(url)
@@ -23,20 +37,64 @@ export async function resolveUrl(url: string): Promise<CslItem | null> {
   }
 }
 
-export async function fetchUrlMetadata(url: string): Promise<Partial<CslItem> | null> {
+export async function fetchUrlMetadataDetailed(url: string): Promise<UrlMetadataDetailedResult> {
   try {
     const response = await fetchHtmlResponse(url)
-    if (!response.ok) return null
+    const contentType = response.headers.get('content-type')
+    const finalUrl = response.url || url
+    if (!response.ok) {
+      let host = ''
+      try {
+        host = new URL(finalUrl).hostname.toLowerCase()
+      } catch {
+        host = ''
+      }
+      const kind =
+        response.status === 404 || response.status === 410
+          ? 'not_found'
+          : response.status === 429
+            ? 'rate_limited'
+            : response.status === 502 || response.status === 503 || response.status === 504
+              ? 'transient_http'
+              : 'http_error'
+      return {
+        item: null,
+        status: response.status,
+        contentType,
+        finalUrl,
+        diagnostic: {
+          url: finalUrl,
+          host,
+          kind,
+          status: response.status,
+          message: `HTTP ${response.status} fetching webpage metadata`
+        }
+      }
+    }
     const html = await readTextResponse(response, { maxBytes: MAX_HTML_BYTES })
-    return extractPartialMeta(html, response.url || url)
-  } catch {
-    return null
+    const item = extractPartialMeta(html, finalUrl)
+    return { item, status: response.status, contentType, finalUrl }
+  } catch (error) {
+    return {
+      item: null,
+      status: 0,
+      diagnostic: classifyFetchError(url, error)
+    }
   }
+}
+
+export async function fetchUrlMetadata(url: string): Promise<Partial<CslItem> | null> {
+  const res = await fetchUrlMetadataDetailed(url)
+  return res.item
 }
 
 async function fetchHtmlResponse(url: string): Promise<Response> {
   const validated = validateExternalUrl(url, { allowHttp: true })
-  const response = await fetchWithPolicy(validated, { headers: { Accept: 'text/html' } })
+  const response = await fetchWithPolicy(
+    validated,
+    { headers: { Accept: 'text/html' } },
+    { allowHttp: true }
+  )
   const contentType = response.headers.get('content-type')?.toLowerCase() ?? ''
   if (contentType && !contentType.includes('text/html') && !contentType.includes('application/xhtml+xml')) {
     throw new Error('URL did not return HTML')

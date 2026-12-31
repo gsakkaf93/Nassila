@@ -200,20 +200,24 @@ describe('Nassila 3.0.0 workbench shell', () => {
     expect(useShellStore.getState().sidebarCollapsed).toBe(true)
   })
 
-  it('portals the Bibliography More dropdown menu visibly into document.body', async () => {
+  it('portals the Bibliography Export dropdown menu visibly into document.body without a redundant More menu', async () => {
+    useCitationStore.setState({
+      citations: [{ id: 'c1', type: 'article-journal', title: 'Test Study' }]
+    })
     useShellStore.setState({ appSurface: 'bibliography' })
     await act(async () => {
       render(<App />)
     })
 
-    const moreBtn = screen.getByRole('button', { name: /More/i })
+    expect(screen.queryByRole('button', { name: /^More$/i })).toBeNull()
+    const exportBtn = screen.getAllByRole('button', { name: /Export/i })[0]!
     act(() => {
-      fireEvent.click(moreBtn)
+      fireEvent.click(exportBtn)
     })
 
     const menu = screen.getByRole('menu')
     expect(menu.parentElement).toBe(document.body)
-    expect(screen.getByRole('menuitem', { name: /Autocorrect/i })).toBeTruthy()
-    expect(screen.getByRole('menuitem', { name: /Find DOIs/i })).toBeTruthy()
+    expect(screen.getByRole('menuitem', { name: /Export RIS/i })).toBeTruthy()
+    expect(screen.getByRole('menuitem', { name: /Export BibTeX/i })).toBeTruthy()
   })
 })

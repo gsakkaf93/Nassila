@@ -2,6 +2,8 @@ import type { CslItem, VerificationMismatch } from '../types'
 import type { LayerVerdict } from '../manuscript/types'
 import type { RegistrySource } from '../manuscript/verify'
 import { registryCheckOneItem } from '../manuscript/verify'
+import type { FetchDiagnostic } from '../network/http'
+import type { PreprintUpgradeSuggestion, RetractionSignal } from '../tasnif'
 import { applyVerificationMismatches } from './apply-mismatches'
 import { doiConflictCitationIds } from './mismatch-kind'
 
@@ -40,21 +42,29 @@ export type RegistryLayerSnapshot = {
   l2: LayerVerdict
   source: RegistrySource
   updatedAt: number
+  retraction?: RetractionSignal
+  preprintUpgrade?: PreprintUpgradeSuggestion
+  diagnostics?: FetchDiagnostic[]
 }
 
-async function runRegistryChecksOnItems(items: CslItem[]): Promise<{
+async function runRegistryChecksOnItems(
+  items: CslItem[],
+  signal?: AbortSignal
+): Promise<{
   layersByCitationId: Record<string, RegistryLayerSnapshot>
   mismatches: VerificationMismatch[]
 }> {
   const layersByCitationId: Record<string, RegistryLayerSnapshot> = {}
   const mismatches: VerificationMismatch[] = []
-  const concurrency = 3
+  const concurrency = 2
   const now = Date.now()
 
   for (let i = 0; i < items.length; i += concurrency) {
+    if (signal?.aborted) break
     const batch = items.slice(i, i + concurrency)
     const results = await Promise.all(
       batch.map(async (item) => {
+        if (signal?.aborted) return null
         try {
           return await registryCheckOneItem(item)
         } catch {
@@ -68,12 +78,17 @@ async function runRegistryChecksOnItems(items: CslItem[]): Promise<{
         }
       })
     )
+    if (signal?.aborted) break
     for (const r of results) {
+      if (!r) continue
       layersByCitationId[r.citationId] = {
         l1: r.l1,
         l2: r.l2,
         source: r.source,
-        updatedAt: now
+        updatedAt: now,
+        ...(r.retraction ? { retraction: r.retraction } : {}),
+        ...(r.preprintUpgrade ? { preprintUpgrade: r.preprintUpgrade } : {}),
+        ...(r.diagnostics && r.diagnostics.length > 0 ? { diagnostics: r.diagnostics } : {})
       }
       mismatches.push(...r.mismatches)
     }
@@ -100,11 +115,12 @@ function mergeLayers(
 
 /**
  * Unified L1 + L2 registry verification with optional auto-patch from mismatches.
- * Single network pass per item (no parallel verifyCitations + alignMetadata).
+ * Pass 2 re-verifies ONLY rows actually modified in pass 1 (never all 200 rows again).
  */
 export async function verifyUnifiedRegistryWithPatches(
   citations: CslItem[],
-  maxItems: number
+  maxItems: number,
+  signal?: AbortSignal
 ): Promise<{
   nextCitations: CslItem[]
   remainingMismatches: VerificationMismatch[]
@@ -112,11 +128,14 @@ export async function verifyUnifiedRegistryWithPatches(
 }> {
   const slice = prioritizeForUnifiedRegistryCheck(citations, maxItems)
 
-  if (slice.length === 0) {
+  if (slice.length === 0 || signal?.aborted) {
     return { nextCitations: citations, remainingMismatches: [], layersByCitationId: {} }
   }
 
-  const first = await runRegistryChecksOnItems(slice)
+  const first = await runRegistryChecksOnItems(slice, signal)
+  if (signal?.aborted) {
+    return { nextCitations: citations, remainingMismatches: [], layersByCitationId: {} }
+  }
   if (first.mismatches.length === 0) {
     return {
       nextCitations: citations,
@@ -131,8 +150,8 @@ export async function verifyUnifiedRegistryWithPatches(
   const heldConflicts = first.mismatches.filter((m) => conflictIds.has(m.citationId))
 
   const patched = applyVerificationMismatches(citations, autoApply)
-  const anyRowChanged = patched.some((c, i) => c !== citations[i])
-  if (!anyRowChanged) {
+  const modifiedRows = patched.filter((c, i) => c !== citations[i])
+  if (modifiedRows.length === 0) {
     return {
       nextCitations: citations,
       remainingMismatches: first.mismatches,
@@ -140,10 +159,14 @@ export async function verifyUnifiedRegistryWithPatches(
     }
   }
 
-  const againSlice = prioritizeForUnifiedRegistryCheck(patched, maxItems)
-  const second = await runRegistryChecksOnItems(againSlice)
+  const modifiedIds = new Set(modifiedRows.map((c) => c.id))
+  const unchangedResidual = first.mismatches.filter(
+    (m) => !conflictIds.has(m.citationId) && !modifiedIds.has(m.citationId)
+  )
+
+  const second = await runRegistryChecksOnItems(modifiedRows, signal)
   const secondNonConflict = second.mismatches.filter((m) => !conflictIds.has(m.citationId))
-  const remainingMismatches = [...heldConflicts, ...secondNonConflict]
+  const remainingMismatches = [...heldConflicts, ...unchangedResidual, ...secondNonConflict]
 
   return {
     nextCitations: patched,

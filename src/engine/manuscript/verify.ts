@@ -1,20 +1,67 @@
 import type { CslItem, VerificationMismatch } from '../types'
 import type { LayerVerdict } from './types'
 import { THRESHOLDS } from './thresholds'
-import { resolveIdentifier } from '../resolver'
-import { resolveOpenAlexDoi, resolveOpenAlexPmid, searchOpenAlex } from '../resolver/openalex'
-import { pmcidToPmid, resolvePubMedByDoi, resolvePmid } from '../resolver/pubmed'
-import { isDataCiteDoi, resolveDataCiteDoi } from '../resolver/datacite'
+import {
+  resolveDoi,
+  resolveDoiOrgCslJson,
+  resolveDoiWithSignals,
+  searchCrossRef,
+  searchCrossRefDetailed,
+  type CrossRefWork
+} from '../resolver/crossref'
+import {
+  resolveOpenAlexDoi,
+  resolveOpenAlexDoiWithSignals,
+  resolveOpenAlexPmid,
+  resolveOpenAlexPmidWithSignals,
+  searchOpenAlex,
+  searchOpenAlexDetailed,
+  type OpenAlexWork
+} from '../resolver/openalex'
+import { pmcidToPmid, resolvePmid, resolvePubMedByDoi, searchPubMed } from '../resolver/pubmed'
+import {
+  isDataCiteDoi,
+  resolveDataCiteDoi,
+  resolveDataCiteDoiWithSignals,
+  searchDataCite,
+  type DataCiteRelatedIdentifier
+} from '../resolver/datacite'
+import { searchEuropePmc } from '../resolver/europepmc'
+import { searchArxivByTitle } from '../resolver/arxiv'
+import { resolveIsbn } from '../resolver/isbn'
 import { normalizeDoiFromMeta } from '../resolver/url'
-import { searchCrossRef } from '../resolver/crossref'
-import { normalizedLevenshtein } from '../shared/text'
+import { canonicalize1101PreprintDoi, isJournalArticleUrl } from '../parser/plain-text'
+import {
+  cleanDoi,
+  diceSimilarity,
+  hybridTitleSimilarity,
+  normalizeComparableText
+} from '../shared/text'
+import type { FetchDiagnostic } from '../network/http'
+import {
+  buildPreprintUpgradeSuggestion,
+  detectPreprint,
+  detectRetraction,
+  type PreprintUpgradeSuggestion,
+  type RetractionSignal
+} from '../tasnif'
 
 export type RegistrySource = 'crossref' | 'datacite' | 'pubmed' | 'openalex' | 'none'
+
+export interface RegistryWorkSignals {
+  crossref?: Pick<CrossRefWork, 'DOI' | 'type' | 'subtype' | 'institution' | 'publisher' | 'container-title' | 'update-to' | 'updated-by' | 'relation'>
+  openalex?: Pick<OpenAlexWork, 'doi' | 'type' | 'is_retracted' | 'is_pulled' | 'primary_location' | 'best_oa_location' | 'locations'>
+  datacite?: { relatedIdentifiers?: DataCiteRelatedIdentifier[] }
+}
 
 export interface RegistryResolution {
   source: RegistrySource
   canonical: CslItem | null
   l1: LayerVerdict
+  signals?: RegistryWorkSignals
+  retraction?: RetractionSignal
+  preprintUpgrade?: PreprintUpgradeSuggestion
+  diagnostics?: FetchDiagnostic[]
 }
 
 export interface MetadataAlignment {
@@ -22,40 +69,397 @@ export interface MetadataAlignment {
   mismatchedFields: string[]
 }
 
+const ARABIC_SCRIPT_RE = /\p{Script=Arabic}/u
+const LATIN_SCRIPT_RE = /[a-z]/i
+const GREY_LIT_TYPES = new Set(['webpage', 'report', 'thesis', 'post', 'post-weblog'])
+
+function hasAsciiLetters(s?: string): boolean {
+  return Boolean(s && /[a-z]{3,}/i.test(s))
+}
+
+function isCrossScriptAuthors(a: string, b: string): boolean {
+  const aAr = ARABIC_SCRIPT_RE.test(a)
+  const bAr = ARABIC_SCRIPT_RE.test(b)
+  const aLat = LATIN_SCRIPT_RE.test(a)
+  const bLat = LATIN_SCRIPT_RE.test(b)
+  return (aAr && bLat && !bAr) || (bAr && aLat && !aAr)
+}
+
+function looksScholarlyDespiteGreyType(item: CslItem): boolean {
+  if (item.URL && isJournalArticleUrl(item.URL)) return true
+  if (item.volume && item.page) return true
+  const titleLen = normalizeComparableText(item.title ?? '').length
+  const hasAuthor = Boolean(item.author?.length)
+  const hasYear = Boolean(item.issued?.['date-parts']?.[0]?.[0])
+  return hasAuthor && hasYear && titleLen >= 12
+}
+
+async function resolveDoiSafeCrossref(doi: string): Promise<{
+  item: CslItem | null
+  crossrefWork?: CrossRefWork
+  diagnostic?: FetchDiagnostic
+}> {
+  if (typeof resolveDoiWithSignals === 'function') {
+    const res = await resolveDoiWithSignals(doi)
+    if (res) return res
+  }
+  if (typeof resolveDoi === 'function') {
+    const item = await resolveDoi(doi)
+    return { item }
+  }
+  return { item: null }
+}
+
+async function resolveDoiSafeOpenAlex(doi: string): Promise<{
+  item: CslItem | null
+  openalexWork?: OpenAlexWork
+  diagnostic?: FetchDiagnostic
+}> {
+  if (typeof resolveOpenAlexDoiWithSignals === 'function') {
+    const res = await resolveOpenAlexDoiWithSignals(doi)
+    if (res) return res
+  }
+  if (typeof resolveOpenAlexDoi === 'function') {
+    const item = await resolveOpenAlexDoi(doi)
+    return { item }
+  }
+  return { item: null }
+}
+
+async function resolvePmidSafeOpenAlex(pmid: string): Promise<{
+  item: CslItem | null
+  openalexWork?: OpenAlexWork
+  diagnostic?: FetchDiagnostic
+}> {
+  if (typeof resolveOpenAlexPmidWithSignals === 'function') {
+    const res = await resolveOpenAlexPmidWithSignals(pmid)
+    if (res) return res
+  }
+  if (typeof resolveOpenAlexPmid === 'function') {
+    const item = await resolveOpenAlexPmid(pmid)
+    return { item }
+  }
+  return { item: null }
+}
+
+async function resolveDoiSafeDataCite(doi: string): Promise<{
+  item: CslItem | null
+  relatedIdentifiers?: DataCiteRelatedIdentifier[]
+  diagnostic?: FetchDiagnostic
+}> {
+  if (typeof resolveDataCiteDoiWithSignals === 'function') {
+    const res = await resolveDataCiteDoiWithSignals(doi)
+    if (res) return res
+  }
+  if (typeof resolveDataCiteDoi === 'function') {
+    const item = await resolveDataCiteDoi(doi)
+    return { item }
+  }
+  return { item: null }
+}
+
+async function searchCrossRefSafe(
+  query: string,
+  rows: number,
+  options: { bibliographic?: boolean }
+): Promise<{ items: CslItem[]; works: CrossRefWork[]; diagnostic?: FetchDiagnostic }> {
+  if (typeof searchCrossRefDetailed === 'function') {
+    const res = await searchCrossRefDetailed(query, rows, options)
+    if (res) return res
+  }
+  if (typeof searchCrossRef === 'function') {
+    const items = await searchCrossRef(query, rows, options)
+    return { items: items ?? [], works: [] }
+  }
+  return { items: [], works: [] }
+}
+
+async function searchOpenAlexSafe(
+  query: string,
+  type: string | undefined,
+  rows: number
+): Promise<{ items: CslItem[]; works: OpenAlexWork[]; diagnostic?: FetchDiagnostic }> {
+  if (typeof searchOpenAlexDetailed === 'function') {
+    const res = await searchOpenAlexDetailed(query, type, rows)
+    if (res) return res
+  }
+  if (typeof searchOpenAlex === 'function') {
+    const items = await searchOpenAlex(query, type, rows)
+    return { items: items ?? [], works: [] }
+  }
+  return { items: [], works: [] }
+}
+
+function buildSignals(
+  crossrefWork?: CrossRefWork,
+  openalexWork?: OpenAlexWork,
+  dataciteRelated?: DataCiteRelatedIdentifier[]
+): RegistryWorkSignals | undefined {
+  const signals: RegistryWorkSignals = {}
+  if (crossrefWork) {
+    signals.crossref = {
+      DOI: crossrefWork.DOI,
+      type: crossrefWork.type,
+      subtype: crossrefWork.subtype,
+      institution: crossrefWork.institution,
+      publisher: crossrefWork.publisher,
+      'container-title': crossrefWork['container-title'],
+      'update-to': crossrefWork['update-to'],
+      'updated-by': crossrefWork['updated-by'],
+      relation: crossrefWork.relation
+    }
+  }
+  if (openalexWork) {
+    signals.openalex = {
+      doi: openalexWork.doi,
+      type: openalexWork.type,
+      is_retracted: openalexWork.is_retracted,
+      is_pulled: openalexWork.is_pulled,
+      primary_location: openalexWork.primary_location,
+      best_oa_location: openalexWork.best_oa_location,
+      locations: openalexWork.locations
+    }
+  }
+  if (dataciteRelated && dataciteRelated.length > 0) {
+    signals.datacite = { relatedIdentifiers: dataciteRelated }
+  }
+  return Object.keys(signals).length > 0 ? signals : undefined
+}
+
+async function finalizeResolution(
+  item: CslItem,
+  source: RegistrySource,
+  canonical: CslItem,
+  signals?: RegistryWorkSignals,
+  diagnostics?: FetchDiagnostic[]
+): Promise<RegistryResolution> {
+  const retraction = signals
+    ? detectRetraction({ crossref: signals.crossref, openalex: signals.openalex })
+    : undefined
+  const activeRetraction = retraction && retraction.status !== 'none' ? retraction : undefined
+
+  let preprintUpgrade: PreprintUpgradeSuggestion | undefined
+  const preprintDet = detectPreprint(canonical, {
+    crossref: signals?.crossref,
+    openalex: signals?.openalex
+  })
+  if (preprintDet.isPreprint && preprintDet.candidatePublishedDois.length > 0) {
+    const pubDoi = preprintDet.candidatePublishedDois[0]!
+    try {
+      const pubRes = await resolveDoiSafeCrossref(pubDoi)
+      const pubItem = pubRes.item ?? (await resolveDoiSafeOpenAlex(pubDoi)).item
+      if (pubItem) {
+        const suggestion = buildPreprintUpgradeSuggestion(
+          { ...canonical, id: item.id, DOI: item.DOI ?? canonical.DOI },
+          pubItem,
+          preprintDet
+        )
+        if (suggestion) preprintUpgrade = suggestion
+      }
+    } catch {
+      // Non-blocking: preprint upgrade enrichment never fails L1 resolution.
+    }
+  }
+
+  return {
+    source,
+    canonical,
+    l1: { status: 'pass' },
+    ...(signals ? { signals } : {}),
+    ...(activeRetraction ? { retraction: activeRetraction } : {}),
+    ...(preprintUpgrade ? { preprintUpgrade } : {}),
+    ...(diagnostics && diagnostics.length > 0 ? { diagnostics } : {})
+  }
+}
+
+function mergeOpenAlexSupplementalFields(primary: CslItem, openalexItem: CslItem | null): CslItem {
+  if (!openalexItem) return primary
+  return {
+    ...primary,
+    PMCID: primary.PMCID ?? openalexItem.PMCID,
+    PMID: primary.PMID ?? openalexItem.PMID,
+    abstract: primary.abstract ?? openalexItem.abstract
+  }
+}
+
+/** Shared multi-registry DOI resolver (DataCite / Crossref / OpenAlex singleton / PubMed / doi.org CSL-JSON). */
+export async function resolveDoiAcrossRegistries(
+  rawDoi: string,
+  options: { enrichOpenAlexSignals?: boolean } = {}
+): Promise<{
+  source: RegistrySource
+  canonical: CslItem | null
+  signals?: RegistryWorkSignals
+  diagnostics: FetchDiagnostic[]
+}> {
+  const diagnostics: FetchDiagnostic[] = []
+  const doi = normalizeDoiFromMeta(rawDoi) ?? cleanDoi(rawDoi)
+  if (!doi) return { source: 'crossref', canonical: null, diagnostics }
+
+  const canonicalizedDoi = canonicalize1101PreprintDoi(doi)
+  const doisToTry = canonicalizedDoi !== doi ? [doi, canonicalizedDoi] : [doi]
+
+  const tryOpenAlexEnrich = async (resolvedDoi: string): Promise<{ item: CslItem | null; openalexWork?: OpenAlexWork }> => {
+    if (options.enrichOpenAlexSignals === false) return { item: null }
+    try {
+      const oa = await resolveDoiSafeOpenAlex(resolvedDoi)
+      return { item: oa.item, openalexWork: oa.openalexWork }
+    } catch {
+      return { item: null }
+    }
+  }
+
+  for (const candidateDoi of doisToTry) {
+    if (isDataCiteDoi(candidateDoi)) {
+      const dc = await resolveDoiSafeDataCite(candidateDoi)
+      if (dc.diagnostic) diagnostics.push(dc.diagnostic)
+      if (dc.item) {
+        const oaEnrich = await tryOpenAlexEnrich(candidateDoi)
+        const merged = mergeOpenAlexSupplementalFields(dc.item, oaEnrich.item)
+        const signals = buildSignals(undefined, oaEnrich.openalexWork, dc.relatedIdentifiers)
+        return { source: 'datacite', canonical: merged, signals, diagnostics }
+      }
+    }
+
+    const cr = await resolveDoiSafeCrossref(candidateDoi)
+    if (cr.diagnostic) diagnostics.push(cr.diagnostic)
+    if (cr.item) {
+      const oaEnrich = await tryOpenAlexEnrich(candidateDoi)
+      const merged = mergeOpenAlexSupplementalFields(cr.item, oaEnrich.item)
+      const signals = buildSignals(cr.crossrefWork, oaEnrich.openalexWork)
+      return { source: 'crossref', canonical: merged, signals, diagnostics }
+    }
+  }
+
+  for (const candidateDoi of doisToTry) {
+    const oa = await resolveDoiSafeOpenAlex(candidateDoi)
+    if (oa.diagnostic) diagnostics.push(oa.diagnostic)
+    if (oa.item) {
+      const signals = buildSignals(undefined, oa.openalexWork)
+      return { source: 'openalex', canonical: oa.item, signals, diagnostics }
+    }
+  }
+
+  const pubmed = await resolvePubMedByDoi(doi)
+  if (pubmed) return { source: 'pubmed', canonical: pubmed, diagnostics }
+
+  if (typeof resolveDoiOrgCslJson === 'function') {
+    const doiOrg = await resolveDoiOrgCslJson(doi)
+    if (doiOrg.diagnostic) diagnostics.push(doiOrg.diagnostic)
+    if (doiOrg.item) {
+      return {
+        source: isDataCiteDoi(doi) ? 'datacite' : 'crossref',
+        canonical: doiOrg.item,
+        diagnostics
+      }
+    }
+  }
+
+  return { source: 'crossref', canonical: null, diagnostics }
+}
+
+async function resolvePmidAcrossRegistries(rawPmid: string): Promise<{
+  source: RegistrySource
+  canonical: CslItem | null
+  signals?: RegistryWorkSignals
+  diagnostics: FetchDiagnostic[]
+}> {
+  const diagnostics: FetchDiagnostic[] = []
+  const pmid = rawPmid.replace(/^pmid:?\s*/i, '').replace(/\D/g, '')
+  if (!/^\d+$/.test(pmid)) return { source: 'pubmed', canonical: null, diagnostics }
+
+  const pubmed = await resolvePmid(pmid)
+  if (pubmed) {
+    let signals: RegistryWorkSignals | undefined
+    if (pubmed.DOI) {
+      const oa = await resolveDoiSafeOpenAlex(pubmed.DOI)
+      signals = buildSignals(undefined, oa.openalexWork)
+      return {
+        source: 'pubmed',
+        canonical: mergeOpenAlexSupplementalFields(pubmed, oa.item),
+        signals,
+        diagnostics
+      }
+    }
+    return { source: 'pubmed', canonical: pubmed, diagnostics }
+  }
+
+  const oa = await resolvePmidSafeOpenAlex(pmid)
+  if (oa.diagnostic) diagnostics.push(oa.diagnostic)
+  if (oa.item) {
+    return {
+      source: 'openalex',
+      canonical: oa.item,
+      signals: buildSignals(undefined, oa.openalexWork),
+      diagnostics
+    }
+  }
+
+  return { source: 'pubmed', canonical: null, diagnostics }
+}
+
+function diagnosticFailureNote(diagnostics: FetchDiagnostic[]): string | undefined {
+  if (diagnostics.some((d) => d.kind === 'rate_limited')) {
+    return 'Rate-limited by upstream registry; retry shortly.'
+  }
+  if (diagnostics.some((d) => d.kind === 'timeout' || d.kind === 'transient_http')) {
+    return 'Temporary network timeout or upstream error; retry shortly.'
+  }
+  return undefined
+}
+
 export async function resolveRegistry(item: CslItem): Promise<RegistryResolution> {
+  const diagnostics: FetchDiagnostic[] = []
+
   if (item.DOI) {
     const doiResult = await resolveDoiAcrossRegistries(item.DOI)
-    if (doiResult.canonical) return { source: doiResult.source, canonical: doiResult.canonical, l1: { status: 'pass' } }
+    diagnostics.push(...doiResult.diagnostics)
+    if (doiResult.canonical) {
+      return finalizeResolution(item, doiResult.source, doiResult.canonical, doiResult.signals, diagnostics)
+    }
 
     if (item.PMID) {
       const pmidResult = await resolvePmidAcrossRegistries(item.PMID)
-      if (pmidResult.canonical) return { source: pmidResult.source, canonical: pmidResult.canonical, l1: { status: 'pass' } }
+      diagnostics.push(...pmidResult.diagnostics)
+      if (pmidResult.canonical) {
+        return finalizeResolution(item, pmidResult.source, pmidResult.canonical, pmidResult.signals, diagnostics)
+      }
     }
 
-    const titleFallback = await resolveViaOpenAlex(item)
-    if (titleFallback) return { source: 'openalex', canonical: titleFallback, l1: { status: 'pass' } }
+    const titleFallback = await resolveViaTitleWaterfall(item, diagnostics)
+    if (titleFallback) {
+      return finalizeResolution(item, titleFallback.source, titleFallback.canonical, titleFallback.signals, diagnostics)
+    }
 
+    const netNote = diagnosticFailureNote(diagnostics)
     return {
       source: doiResult.source,
       canonical: null,
       l1: {
-        status: 'fail',
-        reasons: ['DOI could not be resolved in Crossref, OpenAlex, or PubMed']
-      }
+        status: netNote ? 'warn' : 'fail',
+        reasons: [netNote ?? 'DOI could not be resolved in Crossref, OpenAlex, PubMed, or doi.org']
+      },
+      ...(diagnostics.length > 0 ? { diagnostics } : {})
     }
   }
 
   if (item.PMID) {
     const pmidResult = await resolvePmidAcrossRegistries(item.PMID)
-    if (pmidResult.canonical) return { source: pmidResult.source, canonical: pmidResult.canonical, l1: { status: 'pass' } }
+    diagnostics.push(...pmidResult.diagnostics)
+    if (pmidResult.canonical) {
+      return finalizeResolution(item, pmidResult.source, pmidResult.canonical, pmidResult.signals, diagnostics)
+    }
 
-    const titleFallback = await resolveViaOpenAlex(item)
-    if (titleFallback) return { source: 'openalex', canonical: titleFallback, l1: { status: 'pass' } }
+    const titleFallback = await resolveViaTitleWaterfall(item, diagnostics)
+    if (titleFallback) {
+      return finalizeResolution(item, titleFallback.source, titleFallback.canonical, titleFallback.signals, diagnostics)
+    }
 
     return {
       source: pmidResult.source,
       canonical: null,
-      l1: { status: 'fail', reasons: ['PMID could not be resolved in PubMed or OpenAlex'] }
+      l1: { status: 'fail', reasons: ['PMID could not be resolved in PubMed or OpenAlex'] },
+      ...(diagnostics.length > 0 ? { diagnostics } : {})
     }
   }
 
@@ -66,147 +470,357 @@ export async function resolveRegistry(item: CslItem): Promise<RegistryResolution
     const pmid = await pmcidToPmid(pmcid)
     if (pmid) {
       const pmidResult = await resolvePmidAcrossRegistries(pmid)
+      diagnostics.push(...pmidResult.diagnostics)
       if (pmidResult.canonical) {
-        return { source: pmidResult.source, canonical: pmidResult.canonical, l1: { status: 'pass' } }
+        return finalizeResolution(item, pmidResult.source, pmidResult.canonical, pmidResult.signals, diagnostics)
       }
     }
     return {
       source: 'pubmed',
       canonical: null,
-      l1: { status: 'fail', reasons: ['PMCID could not be mapped to a resolvable PubMed record'] }
+      l1: { status: 'fail', reasons: ['PMCID could not be mapped to a resolvable PubMed record'] },
+      ...(diagnostics.length > 0 ? { diagnostics } : {})
     }
   }
 
-  // Many legitimate references (reports/web pages/theses) are not consistently indexed in Crossref/OpenAlex.
-  // Do not mass-flag these as "insufficient evidence"; treat as grey/non-indexed and let the user decide.
-  if (item.type === 'webpage' || item.type === 'report' || item.type === 'thesis' || item.type === 'post' || item.type === 'post-weblog') {
+  const isGreyType = GREY_LIT_TYPES.has(item.type)
+  if (isGreyType && !looksScholarlyDespiteGreyType(item)) {
     return {
       source: 'none',
       canonical: null,
-      l1: { status: 'warn', reasons: ['Not reliably indexed (grey literature / web source). Verify manually if required by the journal.'] }
+      l1: {
+        status: 'warn',
+        reasons: ['Not reliably indexed (grey literature / web source). Verify manually if required by the journal.']
+      }
     }
   }
 
-  // Tier 1: parsed-fields query against OpenAlex.
-  const canonical = await resolveViaOpenAlex(item)
-  if (canonical) return { source: 'openalex', canonical, l1: { status: 'pass' } }
-
-  // Tier 2: when parsed fields are missing/wrong, retry by sending the
-  // entire raw reference line to Crossref's `query.bibliographic` endpoint,
-  // which is purpose-built for messy citation strings. If a high-confidence
-  // match comes back AND it has a DOI, resolve that DOI canonically.
-  const raw = item._original?.trim()
-  if (raw && raw.length >= 30) {
-    const bibCandidates = await searchCrossRef(raw, 3, { bibliographic: true })
-    const best = pickBestRawMatch(item, bibCandidates)
-    if (best?.DOI) {
-      const resolved = await resolveIdentifier(best.DOI)
-      if (resolved) return { source: 'crossref', canonical: resolved, l1: { status: 'pass' } }
-    }
-
-    // Tier 3: same idea against OpenAlex with the raw line as the query.
-    const oaCandidates = await searchOpenAlex(raw, undefined, 25)
-    const oaBest = pickBestRawMatch(item, oaCandidates)
-    if (oaBest) return { source: 'openalex', canonical: oaBest, l1: { status: 'pass' } }
+  const waterfallHit = await resolveViaTitleWaterfall(item, diagnostics, { greyOnlyTier12: isGreyType })
+  if (waterfallHit) {
+    return finalizeResolution(item, waterfallHit.source, waterfallHit.canonical, waterfallHit.signals, diagnostics)
   }
 
+  if (isGreyType) {
+    return {
+      source: 'none',
+      canonical: null,
+      l1: {
+        status: 'warn',
+        reasons: ['Not reliably indexed (grey literature / web source). Verify manually if required by the journal.']
+      },
+      ...(diagnostics.length > 0 ? { diagnostics } : {})
+    }
+  }
+
+  const netNote = diagnosticFailureNote(diagnostics)
   return {
-    source: 'openalex',
+    source: 'crossref',
     canonical: null,
-    l1: { status: 'insufficient_evidence', reason: 'No DOI/PMID and no high-confidence registry match (parsed or whole-reference search)' }
+    l1: netNote
+      ? { status: 'warn', reasons: [netNote] }
+      : {
+          status: 'insufficient_evidence',
+          reason: 'No DOI/PMID and no high-confidence registry match (Crossref, PubMed, Europe PMC, DataCite, or OpenAlex)'
+        },
+    ...(diagnostics.length > 0 ? { diagnostics } : {})
   }
 }
 
-async function resolveDoiAcrossRegistries(rawDoi: string): Promise<{ source: RegistrySource; canonical: CslItem | null }> {
-  const doi = normalizeDoiFromMeta(rawDoi) ?? rawDoi.trim()
-  if (!doi) return { source: 'crossref', canonical: null }
-
-  if (isDataCiteDoi(doi)) {
-    const datacite = await resolveDataCiteDoi(doi)
-    if (datacite) return { source: 'datacite', canonical: datacite }
-  }
-
-  const crossref = await resolveIdentifier(doi)
-  if (crossref) return { source: 'crossref', canonical: crossref }
-
-  const openalex = await resolveOpenAlexDoi(doi)
-  if (openalex) return { source: 'openalex', canonical: openalex }
-
-  const pubmed = await resolvePubMedByDoi(doi)
-  if (pubmed) return { source: 'pubmed', canonical: pubmed }
-
-  return { source: 'crossref', canonical: null }
-}
-
-async function resolvePmidAcrossRegistries(rawPmid: string): Promise<{ source: RegistrySource; canonical: CslItem | null }> {
-  const pmid = rawPmid.replace(/^pmid:?\s*/i, '').replace(/\D/g, '')
-  if (!/^\d+$/.test(pmid)) return { source: 'pubmed', canonical: null }
-
-  const pubmed = await resolvePmid(pmid)
-  if (pubmed) return { source: 'pubmed', canonical: pubmed }
-
-  const openalex = await resolveOpenAlexPmid(pmid)
-  if (openalex) return { source: 'openalex', canonical: openalex }
-
-  return { source: 'pubmed', canonical: null }
-}
-
-// Score a candidate against the user's full raw reference line. We use the
-// raw line because parsed fields may be wrong; the full string is the most
-// honest signal we have. Accept threshold is intentionally HIGHER than the
-// parsed-title threshold to compensate for noise (numbers, journal name,
-// publisher URL all dilute the similarity score).
-function pickBestRawMatch(item: CslItem, candidates: CslItem[]): CslItem | null {
+async function resolveViaTitleWaterfall(
+  item: CslItem,
+  diagnostics: FetchDiagnostic[],
+  options: { greyOnlyTier12?: boolean } = {}
+): Promise<{ source: RegistrySource; canonical: CslItem; signals?: RegistryWorkSignals } | null> {
   const raw = item._original?.trim()
-  if (!raw) return null
-  const userYear = item.issued?.['date-parts']?.[0]?.[0]
-  const userAuthor = item.author?.[0]?.family?.trim()
+  const title = item.title?.trim()
+  const year = item.issued?.['date-parts']?.[0]?.[0]
+  const authorFamily = item.author?.[0]?.family?.trim() ?? item.author?.[0]?.literal?.trim()
+  const parsedQuery = [title, authorFamily, year ? String(year) : undefined].filter(Boolean).join(' ').trim()
 
-  const scored = candidates
-    .map((c) => {
-      const titleHit = c.title ? containmentScore(c.title, raw) : 0
-      const authorHit = c.author?.[0]?.family && c.author[0].family.length >= 3
-        ? normalize(raw).includes(normalize(c.author[0].family))
-        : false
-      const cYear = c.issued?.['date-parts']?.[0]?.[0]
-      const yearOk = !userYear || !cYear || Math.abs(userYear - cYear) <= THRESHOLDS.openalex.yearSkewMax
-      const authorOk = !userAuthor || !c.author?.[0]?.family
-        || authorFamilyMatches(userAuthor, c.author[0].family)
-      return { item: c, titleHit, authorHit, yearOk, authorOk }
-    })
-    .sort((a, b) => b.titleHit - a.titleHit)
+  const promoteByDoi = async (
+    candidate: CslItem,
+    fallbackSource: RegistrySource,
+    crWork?: CrossRefWork,
+    oaWork?: OpenAlexWork
+  ): Promise<{ source: RegistrySource; canonical: CslItem; signals?: RegistryWorkSignals }> => {
+    if (candidate.DOI) {
+      const resolved = await resolveDoiAcrossRegistries(candidate.DOI)
+      diagnostics.push(...resolved.diagnostics)
+      if (resolved.canonical) {
+        return {
+          source: resolved.source,
+          canonical: {
+            ...resolved.canonical,
+            PMID: resolved.canonical.PMID ?? candidate.PMID,
+            PMCID: resolved.canonical.PMCID ?? candidate.PMCID
+          },
+          signals: resolved.signals ?? buildSignals(crWork, oaWork)
+        }
+      }
+    }
+    return {
+      source: fallbackSource,
+      canonical: candidate,
+      signals: buildSignals(crWork, oaWork)
+    }
+  }
 
-  const best = scored[0]
-  if (!best) return null
-  // Need a strong containment signal AND year/author plausibility. Either the
-  // candidate's title appears (>=70%) inside the raw line OR the title score
-  // is moderate (>=50%) plus the author family also appears in the raw line.
-  const strong = best.titleHit >= 0.7
-  const moderate = best.titleHit >= 0.5 && best.authorHit
-  if (!(strong || moderate)) return null
-  if (!best.yearOk) return null
-  if (!best.authorOk) return null
-  return best.item
+  // Tier 1: Crossref FIRST (never unkeyed OpenAlex search first!)
+  let primarySucceededCleanly = false
+  let primaryHadRateOrNetIssue = false
+
+  const crossrefQueries: string[] = []
+  if (raw && raw.length >= 25) crossrefQueries.push(raw)
+  if (parsedQuery && parsedQuery.length >= 8 && parsedQuery !== raw) crossrefQueries.push(parsedQuery)
+
+  for (const q of crossrefQueries) {
+    const cr = await searchCrossRefSafe(q, 5, { bibliographic: true })
+    if (cr.diagnostic) {
+      diagnostics.push(cr.diagnostic)
+      if (
+        cr.diagnostic.kind === 'rate_limited' ||
+        cr.diagnostic.kind === 'timeout' ||
+        cr.diagnostic.kind === 'transient_http'
+      ) {
+        primaryHadRateOrNetIssue = true
+      }
+    } else {
+      primarySucceededCleanly = true
+    }
+    const best = pickBestCandidate(item, cr.items)
+    if (best) {
+      const matchingWork = cr.works.find((w) => w.DOI && best.DOI && cleanDoi(w.DOI).toLowerCase() === cleanDoi(best.DOI).toLowerCase())
+      return promoteByDoi(best, 'crossref', matchingWork)
+    }
+  }
+
+  // Tier 2: PubMed (batched esummary + unquoted fallback) & Europe PMC (free, generous limits)
+  if (title && hasAsciiLetters(title)) {
+    if (typeof searchPubMed === 'function') {
+      const pmItems = await searchPubMed(item, 5)
+      const bestPm = pickBestCandidate(item, pmItems)
+      if (bestPm) {
+        return promoteByDoi(bestPm, 'pubmed')
+      }
+    }
+
+    const epmcQuery = parsedQuery || title
+    if (epmcQuery.length >= 8) {
+      const epmc = await searchEuropePmc(epmcQuery, 5)
+      if (epmc.diagnostic) {
+        diagnostics.push(epmc.diagnostic)
+        if (
+          epmc.diagnostic.kind === 'rate_limited' ||
+          epmc.diagnostic.kind === 'timeout' ||
+          epmc.diagnostic.kind === 'transient_http'
+        ) {
+          primaryHadRateOrNetIssue = true
+        }
+      } else {
+        primarySucceededCleanly = true
+      }
+      const bestEpmc = pickBestCandidate(item, epmc.items)
+      if (bestEpmc) {
+        return promoteByDoi(bestEpmc, 'pubmed')
+      }
+    }
+  }
+
+  if (options.greyOnlyTier12) return null
+
+  // Book ISBN lookup when Crossref title search had no DOI hit (e.g. university press monographs).
+  if (item.ISBN) {
+    const book = await resolveIsbn(item.ISBN)
+    if (book && (!title || hybridTitleSimilarity(title, book.title) >= 0.55 || containmentScore(book.title ?? '', raw ?? '') >= 0.55)) {
+      return { source: 'crossref', canonical: book }
+    }
+  }
+
+  // Tier 3: arXiv title search (CS/AI/ML preprints & conference papers), DataCite, then OpenAlex last-resort.
+  if (title && hasAsciiLetters(title) && item.type !== 'book' && typeof searchArxivByTitle === 'function') {
+    const arxivItems = await searchArxivByTitle(title, authorFamily, 5)
+    const bestArxiv = pickBestCandidate(item, arxivItems)
+    if (bestArxiv) {
+      return promoteByDoi(bestArxiv, 'datacite')
+    }
+  }
+
+  if (title && (item.type === 'dataset' || item.type === 'software' || item.type === 'article' || item.type === 'report')) {
+    if (typeof searchDataCite === 'function') {
+      const dcItems = await searchDataCite(title, undefined, 5)
+      const bestDc = pickBestCandidate(item, dcItems)
+      if (bestDc) {
+        return promoteByDoi(bestDc, 'datacite')
+      }
+    }
+  }
+
+  const oaQuery = parsedQuery || raw
+  if (oaQuery && oaQuery.length >= 8) {
+    const oa = await searchOpenAlexSafe(oaQuery, undefined, 10)
+    // Do NOT misattribute genuinely unindexed references as "rate-limited" when primary registries
+    // (Crossref / Europe PMC) succeeded cleanly and only last-resort OpenAlex search tripped its circuit breaker.
+    if (oa.diagnostic && !(oa.diagnostic.kind === 'rate_limited' && primarySucceededCleanly && !primaryHadRateOrNetIssue)) {
+      diagnostics.push(oa.diagnostic)
+    }
+    const bestOa = pickBestCandidate(item, oa.items)
+    if (bestOa) {
+      const matchingOa = oa.works.find((w) => bestOa.id.endsWith(w.id.replace(/^https?:\/\/openalex\.org\//, '')))
+      return {
+        source: 'openalex',
+        canonical: bestOa,
+        signals: buildSignals(undefined, matchingOa)
+      }
+    }
+  }
+
+  return null
 }
 
-// Token-overlap containment: how much of the candidate title's tokens appear
-// (in any order) inside the raw reference line.
+function significantTokens(text: string): string[] {
+  const norm = normalizeComparableText(text)
+  if (!norm) return []
+  const all = norm.split(/\s+/).filter(Boolean)
+  const filtered = all.filter((t) => (ARABIC_SCRIPT_RE.test(t) ? t.length >= 2 : t.length >= 3))
+  return filtered.length > 0 ? filtered : all
+}
+
+const ERRATUM_TITLE_RE =
+  /^(?:erratum|corrigendum|correction|retraction|comment(?:ary)?|reply|response|letter\s+to|editorial|addendum)\b|\b(?:erratum|corrigendum|correction\s+to)\b/i
+
+function pickBestCandidate(item: CslItem, candidates: CslItem[]): CslItem | null {
+  if (candidates.length === 0) return null
+  const raw = item._original?.trim() ?? ''
+  const localTitle = item.title?.trim() ?? ''
+  const userYear = item.issued?.['date-parts']?.[0]?.[0]
+  const userAuthor = item.author?.[0]?.family?.trim() ?? item.author?.[0]?.literal?.trim()
+  const normRaw = normalizeComparableText(raw)
+  const localTitleTokens = significantTokens(localTitle)
+  const localContainer = normalizeComparableText(item['container-title'] ?? '')
+  const localIsErratum = Boolean(localTitle && ERRATUM_TITLE_RE.test(localTitle))
+  const localIsPreprint = detectPreprint(item).isPreprint
+
+  type Scored = { item: CslItem; score: number }
+  const accepted: Scored[] = []
+
+  for (const c of candidates) {
+    if (!c.title?.trim()) continue
+    const candTokens = significantTokens(c.title)
+    if (candTokens.length === 0) continue
+
+    const titleScore = localTitle ? titleSimilarity(localTitle, c.title) : 0
+    const rawContainment = raw ? containmentScore(c.title, raw) : 0
+    const localInCand =
+      localTitleTokens.length >= 5 ? containmentScore(localTitle, c.title) : 0
+    const dice = localTitle ? diceSimilarity(localTitle, c.title) : 0
+
+    const cYear = c.issued?.['date-parts']?.[0]?.[0]
+    const exactYear = Boolean(userYear && cYear && userYear === cYear)
+    const yearMatch = Boolean(userYear && cYear && Math.abs(userYear - cYear) <= THRESHOLDS.openalex.yearSkewMax)
+    const yearOk = !userYear || !cYear || yearMatch
+    if (!yearOk) continue
+
+    const candAuthor = c.author?.[0]?.family?.trim() ?? c.author?.[0]?.literal?.trim()
+    const authorDirectMatch = Boolean(userAuthor && candAuthor && authorFamilyMatches(userAuthor, candAuthor))
+    const authorInRaw = Boolean(
+      candAuthor &&
+        normalizeComparableText(candAuthor).length >= 3 &&
+        normRaw.includes(normalizeComparableText(candAuthor))
+    )
+    const authorMatch = authorDirectMatch || authorInRaw
+    const crossScript = Boolean(userAuthor && candAuthor && isCrossScriptAuthors(userAuthor, candAuthor))
+
+    const candContainer = normalizeComparableText(c['container-title'] ?? '')
+    const journalMatch = Boolean(
+      candContainer &&
+      ((localContainer &&
+        (candContainer === localContainer ||
+          (localContainer.length >= 3 && candContainer.includes(localContainer)) ||
+          (candContainer.length >= 3 && localContainer.includes(candContainer)) ||
+          hybridTitleSimilarity(localContainer, candContainer) >= 0.6)) ||
+        (normRaw && candContainer.length >= 4 && normRaw.includes(candContainer)))
+    )
+
+    // Guard against matching a paper by a completely different author when both authors share script.
+    if (userAuthor && candAuthor && !authorMatch && !crossScript) {
+      if (!(titleScore >= 0.96 && yearMatch && journalMatch) && !(rawContainment >= 0.9 && candTokens.length >= 5 && yearMatch && journalMatch)) {
+        continue
+      }
+    }
+
+    const corroborated = authorMatch || yearMatch
+
+    // 1. Direct parsed-title hybrid similarity match
+    const parsedAccept =
+      titleScore >= THRESHOLDS.openalex.titleSimilarityMin ||
+      (corroborated && titleScore >= THRESHOLDS.openalex.corroboratedTitleMin)
+
+    // 2. Whole-reference raw containment match (rescues truncated/broken parser titles & Arabic refs)
+    // Guard against short encyclopedia/org titles matching inside a longer bibliography line
+    // (e.g. 4-word "National Institutes of Health (NIH)" inside a 10-word cancer guideline ref).
+    const minTokensForRaw = ARABIC_SCRIPT_RE.test(c.title) ? 3 : 4
+    const plausibleLocalLengthGuard =
+      localTitleTokens.length < 4 ||
+      titleScore >= 0.55 ||
+      candTokens.length >= Math.ceil(localTitleTokens.length * 0.5)
+    const rawAccept =
+      plausibleLocalLengthGuard &&
+      candTokens.length >= minTokensForRaw &&
+      ((rawContainment >= 0.72 && (corroborated || rawContainment >= 0.85)) ||
+        (rawContainment >= 0.55 && authorMatch && yearOk && candTokens.length >= 4))
+
+    // 3. Truncated local title prefix (e.g. omitted subtitle, corroborated by both author AND year)
+    const truncatedAccept =
+      localTitleTokens.length >= 5 &&
+      localInCand >= 0.88 &&
+      dice >= 0.68 &&
+      authorMatch &&
+      yearMatch
+
+    // 4. Short exact Arabic/book titles (e.g. 2-word book titles) require strong similarity + year & author
+    const shortTitleAccept =
+      candTokens.length >= 2 &&
+      candTokens.length < minTokensForRaw &&
+      titleScore >= 0.92 &&
+      authorMatch &&
+      yearMatch
+
+    if (parsedAccept || rawAccept || truncatedAccept || shortTitleAccept) {
+      let composite =
+        Math.max(titleScore, rawContainment, truncatedAccept ? dice + 0.1 : 0) +
+        (authorMatch ? 0.12 : 0) +
+        (exactYear ? 0.08 : yearMatch ? 0.02 : 0) +
+        (journalMatch ? 0.08 : 0)
+      if (!localIsErratum && ERRATUM_TITLE_RE.test(c.title)) composite -= 0.25
+      if (!localIsPreprint && detectPreprint(c).isPreprint) composite -= 0.12
+      accepted.push({ item: c, score: composite })
+    }
+  }
+
+  accepted.sort((a, b) => b.score - a.score)
+  return accepted[0]?.item ?? null
+}
+
+/** Token-overlap containment: how much of `candidateTitle`'s tokens appear inside `rawLine` (Unicode + Arabic safe). */
 function containmentScore(candidateTitle: string, rawLine: string): number {
-  const ct = normalize(candidateTitle).split(/\s+/).filter((t) => t.length >= 3)
+  const ct = significantTokens(candidateTitle)
   if (ct.length === 0) return 0
-  const rl = ' ' + normalize(rawLine) + ' '
+  const rawTokens = new Set(significantTokens(rawLine))
+  if (rawTokens.size === 0) return 0
   let hits = 0
   for (const tok of ct) {
-    if (rl.includes(' ' + tok + ' ')) hits++
+    if (rawTokens.has(tok)) hits += 1
   }
   return hits / ct.length
 }
 
-/** True when a registry title plausibly describes the bibliography line (guards wrong-DOI rows). */
+/** True when a registry title plausibly describes the bibliography line (guards wrong-DOI rows, EN + AR safe). */
 export function bibliographySupportsRegistryTitle(rawLine: string, canonicalTitle?: string): boolean {
   const title = canonicalTitle?.trim()
   const raw = rawLine.trim()
   if (!title || raw.length < 20) return true
+  const ct = significantTokens(title)
+  if (ct.length === 0) return true
   return containmentScore(title, raw) >= 0.35
 }
 
@@ -252,20 +866,29 @@ function diffCslMetadata(
     })
   }
 
-  if (canonical.title && userItem.title && titleSimilarity(canonical.title, userItem.title) < 0.9) {
+  let hasTitleMismatch = false
+  if (canonical.title && userItem.title && titleSimilarity(canonical.title, userItem.title) < 0.85) {
     push('title', userItem.title, canonical.title)
+    hasTitleMismatch = true
   }
   const cy = canonical.issued?.['date-parts']?.[0]?.[0]
   const uy = userItem.issued?.['date-parts']?.[0]?.[0]
   if (cy && uy && cy !== uy) {
     push('year', String(uy), String(cy))
   }
-  if (options.checkContainer && canonical['container-title'] && userItem['container-title']) {
-    const nc = canonical['container-title'].toLowerCase().trim()
-    const nu = userItem['container-title'].toLowerCase().trim()
-    if (nc !== nu && !nc.includes(nu) && !nu.includes(nc)) {
-      push('container-title', userItem['container-title'], canonical['container-title'])
+  if (canonical['container-title']) {
+    if (options.checkContainer && userItem['container-title']) {
+      const nc = normalizeComparableText(canonical['container-title'])
+      const nu = normalizeComparableText(userItem['container-title'])
+      if (nc && nu && nc !== nu && !nc.includes(nu) && !nu.includes(nc)) {
+        push('container-title', userItem['container-title'], canonical['container-title'])
+      }
+    } else if (!userItem['container-title'] && options.includeMissingFields && !hasTitleMismatch) {
+      push('container-title', '(missing)', canonical['container-title'])
     }
+  }
+  if (!userItem.DOI && canonical.DOI && options.includeMissingFields && !hasTitleMismatch) {
+    push('DOI', '(missing)', cleanDoi(canonical.DOI) || canonical.DOI)
   }
   if (canonical.volume) {
     if (userItem.volume && normalizeVolume(userItem.volume) !== normalizeVolume(canonical.volume)) {
@@ -296,13 +919,16 @@ export async function alignMetadata(userItem: CslItem, canonical: CslItem, sourc
   return mismatchesToVerdict(mismatches.map((m) => m.field))
 }
 
-/** Single network pass: L1 registry resolution + L2 metadata diff against the resolved canonical record (no duplicate HTTP calls). */
+/** Single network pass: L1 registry resolution + L2 metadata diff + Tasnif signals (no duplicate HTTP calls). */
 export async function registryCheckOneItem(item: CslItem): Promise<{
   citationId: string
   l1: LayerVerdict
   l2: LayerVerdict
   source: RegistrySource
   mismatches: VerificationMismatch[]
+  retraction?: RetractionSignal
+  preprintUpgrade?: PreprintUpgradeSuggestion
+  diagnostics?: FetchDiagnostic[]
 }> {
   const resolution = await resolveRegistry(item)
   const citationId = item.id
@@ -313,15 +939,20 @@ export async function registryCheckOneItem(item: CslItem): Promise<{
       l1: resolution.l1,
       l2: { status: 'skipped', reason: 'not_applicable' },
       source: resolution.source,
-      mismatches: []
+      mismatches: [],
+      ...(resolution.diagnostics ? { diagnostics: resolution.diagnostics } : {})
     }
   }
 
   const mismatches =
-    resolution.source === 'crossref' || resolution.source === 'pubmed'
+    resolution.source === 'crossref' ||
+    resolution.source === 'pubmed' ||
+    resolution.source === 'datacite' ||
+    resolution.source === 'openalex'
       ? diffCslMetadata(item, resolution.canonical, resolution.source, {
-          includeMissingFields: Boolean(item.DOI || item.PMID),
-          checkContainer: resolution.source === 'pubmed'
+          includeMissingFields: resolution.l1.status === 'pass',
+          checkContainer: resolution.source === 'pubmed',
+          checkPage: resolution.source !== 'openalex'
         })
       : []
   const meta = await alignMetadata(item, resolution.canonical, resolution.source)
@@ -331,44 +962,11 @@ export async function registryCheckOneItem(item: CslItem): Promise<{
     l1: resolution.l1,
     l2: meta.l2,
     source: resolution.source,
-    mismatches
+    mismatches,
+    ...(resolution.retraction ? { retraction: resolution.retraction } : {}),
+    ...(resolution.preprintUpgrade ? { preprintUpgrade: resolution.preprintUpgrade } : {}),
+    ...(resolution.diagnostics ? { diagnostics: resolution.diagnostics } : {})
   }
-}
-
-async function resolveViaOpenAlex(item: CslItem): Promise<CslItem | null> {
-  const title = item.title?.trim()
-  const original = item._original?.trim()
-  const querySeed = title ?? original
-  if (!querySeed) return null
-
-  const year = item.issued?.['date-parts']?.[0]?.[0]
-  const authorFamily = item.author?.[0]?.family?.trim()
-  const query = [querySeed, authorFamily, year ? String(year) : undefined].filter(Boolean).join(' ')
-
-  const candidates = await searchOpenAlex(query, undefined, 25)
-  if (candidates.length === 0) return null
-
-  const scored = candidates
-    .map((c) => ({
-      item: c,
-      titleScore: c.title
-        ? titleSimilarity(title ?? original ?? '', c.title)
-        : 0,
-      yearSkew: year && c.issued?.['date-parts']?.[0]?.[0] ? Math.abs(year - (c.issued['date-parts']![0]![0]!)) : 0,
-      authorMatch: authorFamily && c.author?.[0]?.family ? authorFamilyMatches(authorFamily, c.author[0].family) : false
-    }))
-    .sort((a, b) => b.titleScore - a.titleScore)
-
-  const best = scored[0]
-  if (!best) return null
-
-  if (best.titleScore < THRESHOLDS.openalex.titleSimilarityMin) return null
-  if (year && best.yearSkew > THRESHOLDS.openalex.yearSkewMax) return null
-  // If we have author info but it doesn't match, only accept when the title match is extremely strong.
-  // This avoids mass "insufficient evidence" when author initials/transliterations differ.
-  if (authorFamily && !best.authorMatch && best.titleScore < 0.97) return null
-
-  return best.item
 }
 
 function mismatchesToVerdict(fields: string[]): MetadataAlignment {
@@ -391,26 +989,18 @@ function mismatchesToVerdict(fields: string[]): MetadataAlignment {
 }
 
 function normalize(s: string): string {
-  return s
-    .toLowerCase()
-    .normalize('NFKD')
-    .replace(/\p{Diacritic}/gu, '')
-    .replace(/[^a-z0-9\s]+/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim()
+  return normalizeComparableText(s)
 }
 
 function authorFamilyMatches(userFamily: string, canonicalFamily: string): boolean {
-  // Strip trailing initials that may have leaked into the user-side "family"
-  // field (defensive — parser should already separate these).
   const stripTrailingInitials = (s: string) => s.replace(/\s+[A-Z]{1,4}$/, '').trim()
-  const u = normalize(stripTrailingInitials(userFamily))
-  const c = normalize(stripTrailingInitials(canonicalFamily))
+  const stripPrefix = (s: string) => s.replace(/^(?:al|el|ul)[\s-]+/i, '').trim()
+  const u = normalize(stripPrefix(stripTrailingInitials(userFamily)))
+  const c = normalize(stripPrefix(stripTrailingInitials(canonicalFamily)))
   if (!u || !c) return false
   if (u === c) return true
   const strip = (x: string) => x.replace(/[\s-]+/g, '')
   if (strip(u) === strip(c)) return true
-  // First-word equality handles "van der Berg" vs "van" or "Al Serouri" vs "Al-Serouri".
   const firstU = u.split(/\s+/)[0]
   const firstC = c.split(/\s+/)[0]
   if (firstU && firstC && strip(firstU) === strip(firstC)) return true
@@ -418,6 +1008,5 @@ function authorFamilyMatches(userFamily: string, canonicalFamily: string): boole
 }
 
 function titleSimilarity(a: string, b: string): number {
-  return normalizedLevenshtein(normalize(a), normalize(b))
+  return hybridTitleSimilarity(a, b)
 }
-

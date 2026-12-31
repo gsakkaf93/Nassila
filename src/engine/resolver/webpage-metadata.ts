@@ -1,7 +1,12 @@
 import type { CslItem } from '../types'
 import { classifyWebpageHost, type WebpageHostProfile } from './webpage-hosts'
-import { fetchUrlMetadata } from './url'
-import { fetchWithPolicy, readJsonResponse, tryValidateExternalUrl } from '../network/http'
+import { fetchUrlMetadataDetailed } from './url'
+import {
+  fetchWithPolicy,
+  readJsonResponse,
+  tryValidateExternalUrl,
+  type FetchDiagnostic
+} from '../network/http'
 
 export interface WebpageHealthResult {
   url: string
@@ -11,6 +16,7 @@ export interface WebpageHealthResult {
   waybackUrl: string
   contentType?: string | null
   error?: string
+  diagnostics?: FetchDiagnostic[]
 }
 
 export interface WebpageResolutionResult {
@@ -69,16 +75,25 @@ export async function resolveWebpageMetadata(rawUrl: string): Promise<WebpageRes
   const hostProfile = classifyWebpageHost(rawUrl)
   const waybackUrl = buildWaybackUrl(rawUrl)
 
-  const partialMeta = await fetchUrlMetadata(rawUrl)
+  const fetched = await fetchUrlMetadataDetailed(rawUrl)
+  const partialMeta = fetched.item
 
   if (!partialMeta || !partialMeta.title) {
+    const status = fetched.status ?? 0
+    // Only actual HTTP 404 or 410 confirms a dead link; timeouts, 403 bot walls, 429, 503, and policy blocks are NOT dead links.
+    const isDead = status === 404 || status === 410
+    const diagnostics = fetched.diagnostic ? [fetched.diagnostic] : undefined
+    const error = fetched.diagnostic?.message ?? 'Failed to extract valid title from webpage HTML'
+
     const health: WebpageHealthResult = {
       url: rawUrl,
       ok: false,
-      status: 404,
-      isDead: true,
+      status,
+      isDead,
       waybackUrl,
-      error: 'Failed to extract valid title from webpage HTML'
+      ...(fetched.contentType !== undefined ? { contentType: fetched.contentType } : {}),
+      error,
+      ...(diagnostics ? { diagnostics } : {})
     }
 
     return {
@@ -99,9 +114,10 @@ export async function resolveWebpageMetadata(rawUrl: string): Promise<WebpageRes
   const health: WebpageHealthResult = {
     url: rawUrl,
     ok: true,
-    status: 200,
+    status: fetched.status ?? 200,
     isDead: false,
-    waybackUrl
+    waybackUrl,
+    ...(fetched.contentType !== undefined ? { contentType: fetched.contentType } : {})
   }
 
   const item: CslItem = {

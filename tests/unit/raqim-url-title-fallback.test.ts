@@ -3,16 +3,34 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 vi.mock('../../src/engine/network/http', () => {
   const fetchWithPolicy = vi.fn()
   const readJsonResponse = vi.fn(async (response: Response) => response.json())
-  const fetchJsonOrNull = async (input: string | URL, init?: RequestInit, policy?: unknown) => {
+  const fetchJsonDetailed = async (input: string | URL, init?: RequestInit, policy?: unknown) => {
     try {
       const response = await fetchWithPolicy(input, init, policy)
-      if (!response?.ok) return null
-      return await readJsonResponse(response)
-    } catch {
-      return null
+      if (!response?.ok) {
+        return {
+          ok: false,
+          error: {
+            url: String(input),
+            host: '',
+            kind: response?.status === 429 ? 'rate_limited' : 'http_error',
+            status: response?.status ?? 0,
+            message: `HTTP ${response?.status ?? 0}`
+          }
+        }
+      }
+      return { ok: true, data: await readJsonResponse(response), status: response.status }
+    } catch (error) {
+      return {
+        ok: false,
+        error: { url: String(input), host: '', kind: 'network_error', message: String(error) }
+      }
     }
   }
-  return { fetchWithPolicy, readJsonResponse, fetchJsonOrNull }
+  const fetchJsonOrNull = async (input: string | URL, init?: RequestInit, policy?: unknown) => {
+    const res = await fetchJsonDetailed(input, init, policy)
+    return res.ok ? res.data : null
+  }
+  return { fetchWithPolicy, readJsonResponse, fetchJsonOrNull, fetchJsonDetailed }
 })
 
 import { fetchWithPolicy } from '../../src/engine/network/http'

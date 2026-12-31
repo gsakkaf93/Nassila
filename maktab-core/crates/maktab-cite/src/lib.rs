@@ -1254,4 +1254,92 @@ mod tests {
         assert!(doc.reference_sections[0].entries[0].raw.contains("Smith J."));
         assert_eq!(doc.citation_mappings[0].matched_keys, vec!["ref-14".to_owned()]);
     }
+
+    #[test]
+    fn pdf_hanging_indent_queue_concat_split_and_markdown_url_continuation() {
+        let mut doc = make_doc(vec![
+            heading(0, 1, "References"),
+            para(1, "[23]"),
+            para(2, "[24]"),
+            para(3, "[25]"),
+            para(4, "[26]"),
+            para(
+                5,
+                "Dettmers T. Qlora: Efficient Finetuning of Quantized llms. Adv Neural Inf Process Syst",
+            ),
+            para(
+                6,
+                "Schick T, Dwivedi-Yu J. Toolformer: Language Models can Teach Themselves to Use Tools. Adv Neural Inf Process Syst 2023. Johnson A, Pollard TJ, Badawi O, Raffa J. eICU Collaborative Research Database Demo v2.0.1. PhysioNet 2021. [https://doi.org/10.13026/4mxk-na84](https://doi.org/10.13026/4mxk-na84). Yan C, Yan Y. Benchmarking synthetic EHR generation. Nat Commun 2022.",
+            ),
+            para(
+                7,
+                "[https://www.fda.gov/regulatory-information/guidance](https://www.fda.gov/regulatory-information/guidance) (accessed July 29, 2026).",
+            ),
+        ]);
+
+        analyze_document(&mut doc);
+
+        assert_eq!(doc.reference_sections.len(), 1);
+        let entries = &doc.reference_sections[0].entries;
+        assert_eq!(entries.len(), 4);
+        assert_eq!(entries[0].key, "ref-23");
+        assert!(entries[0].raw.starts_with("Dettmers T."));
+        assert_eq!(entries[1].key, "ref-24");
+        assert!(entries[1].raw.starts_with("Schick T,"));
+        assert_eq!(entries[2].key, "ref-25");
+        assert!(entries[2].raw.starts_with("Johnson A,"));
+        assert_eq!(
+            entries[2].csl.as_ref().and_then(|c| c.doi.as_deref()),
+            Some("10.13026/4mxk-na84")
+        );
+        assert_eq!(entries[3].key, "ref-26");
+        assert!(entries[3].raw.starts_with("Yan C,"));
+        // Markdown continuation URL attaches to ref-26 instead of becoming an orphan entry.
+        assert!(entries[3].raw.contains("https://www.fda.gov/regulatory-information/guidance"));
+    }
+
+    #[test]
+    fn title_year_range_and_forecast_do_not_mask_publication_year() {
+        let entry = csl::parse_csl_entry(
+            "Naghavi M, Vollset SE, Ikuta KS, et al. Global burden of bacterial antimicrobial resistance 1990–2021: a systematic analysis with forecasts to 2050. The Lancet. 2024 Sep;404(10459):1199–226.",
+        );
+        assert_eq!(entry.year.as_deref(), Some("2024"));
+        assert!(!entry.is_hijri);
+
+        let entry2 = csl::parse_csl_entry(
+            "WHO. Global Health Strategy 2016–2030. Geneva: World Health Organization; 2016.",
+        );
+        assert_eq!(entry2.year.as_deref(), Some("2016"));
+    }
+
+    #[test]
+    fn doi_preserves_balanced_parentheses_and_trims_unbalanced_tail() {
+        let lancet = csl::parse_csl_entry(
+            "Darby S, McGale P, et al. (2011). Effect of radiotherapy after breast-conserving surgery. Lancet, 378(9804), 1707–1716. https://doi.org/10.1016/s0140-6736(11)61629-2",
+        );
+        assert_eq!(lancet.doi.as_deref(), Some("10.1016/s0140-6736(11)61629-2"));
+        assert_eq!(
+            lancet.url.as_deref(),
+            Some("https://doi.org/10.1016/s0140-6736(11)61629-2")
+        );
+
+        let doubled = csl::parse_csl_entry(
+            "Gewirtz D. (1999). Anthracycline antibiotics. Biochem Pharmacol, 57(7), 727–741. https://doi.org/https://doi.org/10.1016/S0006-2952(98)00307-4",
+        );
+        assert_eq!(doubled.doi.as_deref(), Some("10.1016/S0006-2952(98)00307-4"));
+
+        let wrapped = csl::parse_csl_entry(
+            "Mehra MR. (2020). Retracted study (https://doi.org/10.1016/S0140-6736(20)31180-6).",
+        );
+        assert_eq!(wrapped.doi.as_deref(), Some("10.1016/S0140-6736(20)31180-6"));
+        assert_eq!(
+            wrapped.url.as_deref(),
+            Some("https://doi.org/10.1016/S0140-6736(20)31180-6")
+        );
+
+        let md_link = csl::parse_csl_entry(
+            "Smith J. (2020). Trial. [https://doi.org/10.1016/S0140-6736(20)31180-6](https://doi.org/10.1016/S0140-6736(20)31180-6).",
+        );
+        assert_eq!(md_link.doi.as_deref(), Some("10.1016/S0140-6736(20)31180-6"));
+    }
 }

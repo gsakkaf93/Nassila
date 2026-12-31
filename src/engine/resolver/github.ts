@@ -190,6 +190,20 @@ async function fetchCitationCff(owner: string, repo: string, branch = 'main'): P
   }
 }
 
+function parseIsoIssued(rawDate?: string): CslItem['issued'] | undefined {
+  if (!rawDate?.trim()) return undefined
+  const m = rawDate.trim().match(/^(\d{4})(?:-(\d{2}))?(?:-(\d{2}))?/)
+  if (!m) return { raw: rawDate.trim() }
+  const parts = [Number.parseInt(m[1]!, 10)]
+  if (m[2]) parts.push(Number.parseInt(m[2], 10))
+  if (m[3]) parts.push(Number.parseInt(m[3], 10))
+  return { 'date-parts': [parts] }
+}
+
+function isBotLogin(login?: string): boolean {
+  return Boolean(login && /\[bot\]$|^dependabot$/i.test(login.trim()))
+}
+
 export async function resolveGitHubRepository(
   owner: string,
   repo: string,
@@ -210,24 +224,28 @@ export async function resolveGitHubRepository(
   const { kind, itemType } = classifyGitHubKind(repoData?.topics, repoData?.description ?? '', cff?.type)
   const version = cff?.version ?? releaseData?.tag_name
   const rawDate = cff?.dateReleased ?? releaseData?.published_at ?? repoData?.pushed_at
+  const releaseAuthor = !isBotLogin(releaseData?.author?.login) ? releaseData?.author?.login : undefined
+  const fallbackAuthor = repoData?.owner?.login ?? releaseAuthor ?? owner
   const authors =
     cff?.authors && cff.authors.length > 0
       ? cff.authors
-      : [{ literal: releaseData?.author?.login ?? repoData?.owner?.login ?? owner }]
+      : [{ literal: fallbackAuthor }]
+  const title = cff?.title ?? repoData?.full_name ?? `${owner}/${repo}`
+  const issued = parseIsoIssued(rawDate)
 
   return {
     kind,
     item: {
       id: `github-${owner}-${repo}${version ? `-${version}` : ''}`,
       type: itemType,
-      title: cff?.title ?? releaseData?.name ?? repoData?.full_name ?? `${owner}/${repo}`,
+      title,
       author: authors,
       publisher: 'GitHub',
       ...(version ? { version } : {}),
       ...(cff?.doi ? { DOI: cff.doi } : {}),
       ...(repoData?.description ? { abstract: repoData.description } : {}),
-      URL: releaseData?.html_url ?? repoData?.html_url ?? cff?.url ?? `https://github.com/${owner}/${repo}`,
-      ...(rawDate ? { issued: { raw: rawDate } } : {})
+      URL: (tag ? releaseData?.html_url : undefined) ?? repoData?.html_url ?? cff?.url ?? `https://github.com/${owner}/${repo}`,
+      ...(issued ? { issued } : {})
     }
   }
 }

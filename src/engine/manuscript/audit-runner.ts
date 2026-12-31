@@ -52,6 +52,8 @@ import {
 import { fullTextFromOaPdfBytes, type OaPdfCoverage, type OaPdfSnippetSource } from './oa-pdf-grounding'
 import { looksLikeProxyLoginWall } from './library-proxy'
 import { collectOaPdfCandidates, type MasdarCandidateSource } from './masdar-auto'
+import { lookupEuropePmcByDoi } from '../resolver/europepmc'
+import type { OpenAlexOaLocationsResult } from '../resolver/openalex'
 import {
   guardVerdictAgainstInjection,
   sanitizeSourceText,
@@ -101,6 +103,7 @@ export interface ManuscriptAuditServices {
   resolveRegistry(item: CslItem): Promise<RegistryResolution>
   alignMetadata(userItem: CslItem, canonical: CslItem, source: RegistryResolution['source']): Promise<MetadataAlignment>
   europePmcJats(pmcid: string, signal: AbortSignal): Promise<{ url: string; jatsXml: string }>
+  europePmcByDoi?(doi: string, signal: AbortSignal): Promise<{ pmcid?: string; isOpenAccess?: boolean } | null>
   unpaywall(doi: string, email: string | undefined, signal: AbortSignal): Promise<unknown>
   fetchOaUrl(url: string, signal: AbortSignal): Promise<{
     url?: string
@@ -110,7 +113,7 @@ export interface ManuscriptAuditServices {
     blocked?: boolean
     status?: number
   }>
-  openalexOaLocations?(doi: string): Promise<{ pdfUrl?: string; oaUrl?: string; landingUrl?: string } | null>
+  openalexOaLocations?(doi: string): Promise<OpenAlexOaLocationsResult | null>
   encryptionAvailable(): boolean
   llmChat(
     config: { baseUrl: string; model: string; presetId: string },
@@ -139,7 +142,7 @@ export interface RunManuscriptAuditOptions {
   recorder?: AuditTrailRecorder
 }
 
-type CanonicalItem = Pick<CslItem, 'DOI' | 'PMCID' | 'abstract' | 'URL' | 'title'>
+type CanonicalItem = Pick<CslItem, 'DOI' | 'PMCID' | 'abstract' | 'URL' | 'title' | 'container-title'>
 
 type ResolvedL3Source =
   | {
@@ -470,7 +473,17 @@ async function auditEntry(params: {
   }
 
   emitStage(progress, request.runId, index, entry.key, 'source')
-  const canonical = registry.canonical ?? entry.item
+  // Preserve local PMCID / URL / abstract / DOI when merging registry canonical with local item.
+  const canonical: CanonicalItem = registry.canonical
+    ? {
+        ...entry.item,
+        ...registry.canonical,
+        PMCID: registry.canonical.PMCID ?? entry.item.PMCID,
+        URL: registry.canonical.URL ?? entry.item.URL,
+        abstract: registry.canonical.abstract ?? entry.item.abstract,
+        DOI: registry.canonical.DOI ?? entry.item.DOI
+      }
+    : entry.item
   const resolved = attachedSource
     ? await params.sourcePool.run(
         () => resolveAttachedSource(attachedSource, services, signal, params.auditTimestamp),
@@ -520,10 +533,24 @@ async function auditEntry(params: {
 
   const shahidEvidence = collectShahidEvidence(entry.key, resolved, citeSites)
 
+  const enrichedResolvedItem =
+    entry.item && registry.canonical && !doiTitleConflict
+      ? {
+          ...entry.item,
+          ...(!entry.item.DOI && registry.canonical.DOI ? { DOI: registry.canonical.DOI } : {}),
+          ...(!entry.item['container-title'] && registry.canonical['container-title']
+            ? { 'container-title': registry.canonical['container-title'] }
+            : {}),
+          ...(!entry.item.publisher && registry.canonical.publisher
+            ? { publisher: registry.canonical.publisher }
+            : {})
+        }
+      : entry.item
+
   return {
     bibKey: entry.key,
     inTextSpans: spans,
-    resolvedItem: entry.item,
+    resolvedItem: enrichedResolvedItem,
     referenceIntegrityRisk: referenceIntegrityRiskFromRegistry(registry.l1),
     layers: {
       registry: registry.l1,
@@ -551,6 +578,9 @@ async function auditEntry(params: {
     ],
     ...(shahidEvidence.length > 0 ? { shahidEvidence } : {}),
     greyTags: classifyGreyTags(entry.item),
+    ...(registry.retraction ? { retraction: registry.retraction } : {}),
+    ...(registry.preprintUpgrade ? { preprintUpgrade: registry.preprintUpgrade } : {}),
+    ...(registry.diagnostics?.length ? { fetchDiagnostics: registry.diagnostics } : {}),
     ...(resolved.kind !== 'full_text' && resolved.proxyAccessUrl ? { proxyAccessUrl: resolved.proxyAccessUrl } : {}),
     userAction
   }
@@ -625,16 +655,104 @@ async function resolveAttachedSource(
 function coverageAndSnippetForSource(source: MasdarCandidateSource): {
   coverage: OaPdfCoverage
   snippetSource: OaPdfSnippetSource
+  finalCoverage: Extract<
+    CitationFinding['l3Coverage'],
+    | 'full_text_oa_europe_pmc'
+    | 'full_text_oa_openalex'
+    | 'full_text_oa_arxiv'
+    | 'full_text_oa_unpaywall'
+    | 'full_text_library_proxy'
+  >
+  finalSnippetSource: EvidenceSnippet['source']
 } {
   switch (source) {
+    case 'europe_pmc':
+      return {
+        coverage: 'full_text_oa_openalex',
+        snippetSource: 'openalex',
+        finalCoverage: 'full_text_oa_europe_pmc',
+        finalSnippetSource: 'europe_pmc'
+      }
     case 'openalex':
-      return { coverage: 'full_text_oa_openalex', snippetSource: 'openalex' }
+      return {
+        coverage: 'full_text_oa_openalex',
+        snippetSource: 'openalex',
+        finalCoverage: 'full_text_oa_openalex',
+        finalSnippetSource: 'openalex'
+      }
     case 'arxiv':
-      return { coverage: 'full_text_oa_arxiv', snippetSource: 'arxiv' }
+      return {
+        coverage: 'full_text_oa_arxiv',
+        snippetSource: 'arxiv',
+        finalCoverage: 'full_text_oa_arxiv',
+        finalSnippetSource: 'arxiv'
+      }
     case 'library_proxy':
-      return { coverage: 'full_text_library_proxy', snippetSource: 'library_proxy' }
+      return {
+        coverage: 'full_text_library_proxy',
+        snippetSource: 'library_proxy',
+        finalCoverage: 'full_text_library_proxy',
+        finalSnippetSource: 'library_proxy'
+      }
     default:
-      return { coverage: 'full_text_oa_unpaywall', snippetSource: 'unpaywall' }
+      return {
+        coverage: 'full_text_oa_unpaywall',
+        snippetSource: 'unpaywall',
+        finalCoverage: 'full_text_oa_unpaywall',
+        finalSnippetSource: 'unpaywall'
+      }
+  }
+}
+
+const BOT_OR_CHALLENGE_TITLE_RE =
+  /<title[^>]*>[^<]*(?:just a moment|attention required|access denied|verify you are human|captcha|cloudflare|robot|enable javascript|checking your browser|redirecting)[^<]*<\/title>/i
+
+const BOT_OR_PAYWALL_BODY_RE =
+  /(?:_cf_chl_opt\b|cdn-cgi\/challenge-platform|please\s+enable\s+javascript|enable\s+cookies|cookies\s+are\s+disabled|verify\s+you\s+are\s+human|buy\s+this\s+article|purchase\s+pdf|get\s+access\s+through\s+your\s+institution|log\s*in\s+via\s+an\s+institution|subscribe\s+to\s+read)/i
+
+/** Guard against publisher bot-challenge / JS-redirect / paywall stubs masquerading as HTTP 200 HTML full text. */
+export function looksLikeBotOrPaywallStub(
+  rawHtml: string,
+  strippedText: string,
+  finalUrl: string,
+  status?: number
+): boolean {
+  if (looksLikeProxyLoginWall(rawHtml, finalUrl, status)) return true
+  const trimmed = strippedText.trim()
+  if (trimmed.length < 120) return true
+  if (BOT_OR_CHALLENGE_TITLE_RE.test(rawHtml)) return true
+  if (rawHtml.length < 16_384 && /<meta[^>]+http-equiv=["']refresh["']/i.test(rawHtml) && trimmed.length < 400) {
+    return true
+  }
+  if (trimmed.length < 600 && BOT_OR_PAYWALL_BODY_RE.test(rawHtml)) {
+    return true
+  }
+  return false
+}
+
+async function tryEuropePmcJats(
+  pmcid: string,
+  services: ManuscriptAuditServices,
+  signal: AbortSignal,
+  retrievedAt: string
+): Promise<Extract<ResolvedL3Source, { kind: 'full_text' }> | null> {
+  try {
+    const result = await retryTransient(() => services.europePmcJats(pmcid, signal), signal)
+    const fullText = stripXmlOrHtmlToText(result.jatsXml)
+    if (!fullText.trim()) return null
+    return {
+      kind: 'full_text',
+      text: fullText,
+      coverage: 'full_text_oa_europe_pmc',
+      snippetSource: 'europe_pmc',
+      url: result.url,
+      retrievedAt,
+      extractionTier: 'jats_xml',
+      injectionFindings: scanSourceText(fullText)
+    }
+  } catch (error) {
+    if (isAbortError(error)) throw error
+    return null
   }
 }
 
@@ -645,36 +763,49 @@ async function resolveL3Source(
   signal: AbortSignal,
   retrievedAt: string
 ): Promise<ResolvedL3Source> {
-  if (canonical.PMCID) {
+  const autoIngest = request.autoIngestCitedPdfs ?? true
+  let effectivePmcid = canonical.PMCID
+
+  // Discover OA PMCID from Europe PMC via DOI when canonical lacks PMCID.
+  if (!effectivePmcid && autoIngest && canonical.DOI) {
     try {
-      const result = await retryTransient(() => services.europePmcJats(canonical.PMCID!, signal), signal)
-      const fullText = stripXmlOrHtmlToText(result.jatsXml)
-      return {
-        kind: 'full_text',
-        text: fullText,
-        coverage: 'full_text_oa_europe_pmc',
-        snippetSource: 'europe_pmc',
-        url: result.url,
-        retrievedAt,
-        extractionTier: 'jats_xml',
-        injectionFindings: scanSourceText(fullText)
+      const epmcLookup = services.europePmcByDoi
+        ? await services.europePmcByDoi(canonical.DOI, signal)
+        : await lookupEuropePmcByDoi(canonical.DOI)
+      if (epmcLookup?.pmcid) {
+        effectivePmcid = epmcLookup.pmcid
       }
     } catch (error) {
       if (isAbortError(error)) throw error
     }
   }
 
+  let triedJatsPmcid: string | undefined
+  if (effectivePmcid) {
+    triedJatsPmcid = effectivePmcid
+    const jats = await tryEuropePmcJats(effectivePmcid, services, signal, retrievedAt)
+    if (jats) return jats
+  }
+
   let primaryProxyUrl: string | undefined
-  const autoIngest = request.autoIngestCitedPdfs ?? true
-  if (autoIngest && (canonical.DOI || canonical.URL)) {
-    const { candidates, primaryProxyUrl: proxyUrl } = await collectOaPdfCandidates(canonical, {
-      unpaywallEmail: request.unpaywallEmail,
-      libraryProxyPrefixes: request.libraryProxyPrefixes,
-      signal,
-      fetchUnpaywall: services.unpaywall,
-      fetchOpenAlexOa: services.openalexOaLocations
-    })
+  if (autoIngest && (canonical.DOI || canonical.URL || effectivePmcid)) {
+    const { candidates, primaryProxyUrl: proxyUrl, discoveredPmcid } = await collectOaPdfCandidates(
+      { ...canonical, PMCID: effectivePmcid },
+      {
+        unpaywallEmail: request.unpaywallEmail,
+        libraryProxyPrefixes: request.libraryProxyPrefixes,
+        signal,
+        fetchUnpaywall: services.unpaywall,
+        fetchOpenAlexOa: services.openalexOaLocations
+      }
+    )
     primaryProxyUrl = proxyUrl
+
+    // If OpenAlex OA metadata revealed a PMCID we hadn't tried yet, attempt JATS before PDFs.
+    if (discoveredPmcid && discoveredPmcid !== triedJatsPmcid) {
+      const jats = await tryEuropePmcJats(discoveredPmcid, services, signal, retrievedAt)
+      if (jats) return jats
+    }
 
     for (const candidate of candidates) {
       try {
@@ -702,6 +833,8 @@ async function resolveL3Source(
             if (extracted) {
               return {
                 ...extracted,
+                coverage: mapped.finalCoverage,
+                snippetSource: mapped.finalSnippetSource,
                 retrievedAt,
                 injectionFindings: scanSourceText(extracted.text)
               }
@@ -713,19 +846,15 @@ async function resolveL3Source(
         }
         if (fetched.text?.trim()) {
           const finalUrl = fetched.url ?? candidate.url
-          if (
-            (candidate.source === 'library_proxy' || fetched.status === 401 || fetched.status === 403) &&
-            looksLikeProxyLoginWall(fetched.text, finalUrl, fetched.status)
-          ) {
+          const stripped = stripXmlOrHtmlToText(fetched.text)
+          if (looksLikeBotOrPaywallStub(fetched.text, stripped, finalUrl, fetched.status)) {
             continue
           }
-          const stripped = stripXmlOrHtmlToText(fetched.text)
-          if (!stripped.trim()) continue
           return {
             kind: 'full_text',
             text: stripped,
-            coverage: mapped.coverage,
-            snippetSource: mapped.snippetSource,
+            coverage: mapped.finalCoverage,
+            snippetSource: mapped.finalSnippetSource,
             url: finalUrl,
             retrievedAt,
             extractionTier: 'html_text',
@@ -998,7 +1127,11 @@ export async function retryTransient<T>(
       if (isAbortError(error) || signal.aborted) throw abortError()
       lastError = error
       if (!isTransientError(error) || attempt === attempts - 1) throw error
-      await abortableDelay(baseDelayMs * 2 ** attempt, signal)
+      const retryAfterMs =
+        error instanceof TransientAuditError && typeof error.retryAfterMs === 'number'
+          ? Math.min(error.retryAfterMs, 15_000)
+          : undefined
+      await abortableDelay(retryAfterMs ?? baseDelayMs * 2 ** attempt, signal)
     }
   }
   throw lastError
@@ -1047,7 +1180,10 @@ class Semaphore {
 }
 
 class TransientAuditError extends Error {
-  constructor(public readonly status: number) {
+  constructor(
+    public readonly status: number,
+    public readonly retryAfterMs?: number
+  ) {
     super(`Transient audit request failed: ${status}`)
   }
 }

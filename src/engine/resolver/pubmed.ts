@@ -1,6 +1,6 @@
 import type { CslItem, CslName } from '../types'
 import { fetchJsonOrNull } from '../network/http'
-import { cleanDoi, diceSimilarity, issuedYear } from '../shared/text'
+import { cleanDoi, hybridTitleSimilarity, issuedYear, normalizeUnicodeText, stripHtml } from '../shared/text'
 
 const EUTILS_BASE = 'https://eutils.ncbi.nlm.nih.gov/entrez/eutils'
 
@@ -35,19 +35,72 @@ function extractIdFromArticle(article: PubMedArticle, kind: 'doi' | 'pmc'): stri
     return kind === 'doi' ? cleanDoi(fromIds) : fromIds.replace(/^PMC/i, 'PMC').trim()
   }
   if (kind === 'doi') {
-    if (article.doi?.trim()) return article.doi.trim()
-    return article.elocationid?.match(/\b10\.\d{4,}\/[^\s,;]+/)?.[0]
+    if (article.doi?.trim()) return cleanDoi(article.doi.trim())
+    const fromEloc = article.elocationid?.match(/\b10\.\d{4,}\/[^\s,;]+/)?.[0]
+    return fromEloc ? cleanDoi(fromEloc) : undefined
   }
   return undefined
 }
 
-function buildPubMedSearchTerm(item: CslItem): string | null {
+/** PubMed formats authors as `Surname(s) INITIALS` (e.g. `Al Serouri A`, `van der Berg JM`). */
+function parsePubMedAuthor(rawName: string): CslName {
+  const trimmed = rawName.trim()
+  const parts = trimmed.split(/\s+/).filter(Boolean)
+  if (parts.length >= 2) {
+    const last = parts[parts.length - 1]!
+    if (/^[A-Z]{1,4}$/.test(last)) {
+      return { family: parts.slice(0, -1).join(' '), given: last }
+    }
+    return { family: parts[0]!, given: parts.slice(1).join(' ') }
+  }
+  return { literal: trimmed }
+}
+
+function articleToCsl(article: PubMedArticle, pmid: string): CslItem | null {
+  if (!article?.title) return null
+  const authors: CslName[] = (article.authors ?? []).map((a) => parsePubMedAuthor(a.name))
+  const yearMatch = article.sortpubdate?.match(/^(\d{4})/) ?? article.pubdate?.match(/^(\d{4})/)
+  const year = yearMatch ? parseInt(yearMatch[1]!, 10) : undefined
+
+  return {
+    id: `pmid-${pmid}`,
+    type: 'article-journal',
+    title: stripHtml(article.title),
+    author: authors,
+    'container-title': article.fulljournalname || article.source,
+    volume: article.volume || undefined,
+    issue: article.issue || undefined,
+    page: article.pages || undefined,
+    DOI: extractIdFromArticle(article, 'doi'),
+    PMID: pmid,
+    PMCID: extractIdFromArticle(article, 'pmc'),
+    issued: year ? { 'date-parts': [[year]] } : undefined,
+    _sourceFormat: 'pmid',
+    _parseConfidence: 1.0
+  }
+}
+
+function buildPubMedSearchTerm(item: CslItem, exact: boolean, includeYear: boolean): string | null {
   if (!item.title) return null
-  const parts = [`"${item.title}"[Title]`]
-  const author = item.author?.[0]?.family ?? item.author?.[0]?.literal
+  const cleanedTitle = stripHtml(item.title).replace(/["[\]]+/g, ' ').replace(/\s+/g, ' ').trim()
+  if (!cleanedTitle) return null
+
+  const parts: string[] = []
+  if (exact) {
+    parts.push(`"${cleanedTitle}"[Title]`)
+  } else {
+    const words = normalizeUnicodeText(cleanedTitle)
+      .split(/\s+/)
+      .filter((w) => w.length >= 3)
+      .slice(0, 10)
+    if (words.length === 0) return null
+    parts.push(`(${words.join(' AND ')})[Title]`)
+  }
+
+  const author = (item.author?.[0]?.family ?? item.author?.[0]?.literal)?.trim()
   const year = issuedYear(item)
-  if (author) parts.push(`${author}[Author]`)
-  if (year) parts.push(`${year}[DP]`)
+  if (author && author.length >= 2) parts.push(`${author}[Author]`)
+  if (includeYear && year) parts.push(`${year}[DP]`)
   return parts.join(' AND ')
 }
 
@@ -59,31 +112,36 @@ export async function resolvePmid(pmid: string): Promise<CslItem | null> {
     `${EUTILS_BASE}/esummary.fcgi?db=pubmed&id=${cleaned}&retmode=json`
   )
   const article = data?.result?.[cleaned]
-  if (!article?.title) return null
+  return article ? articleToCsl(article, cleaned) : null
+}
 
-  const authors: CslName[] = (article.authors ?? []).map((a) => {
-    const parts = a.name.split(' ')
-    return { family: parts[0], given: parts.slice(1).join(' ') }
-  })
-  const yearMatch = article.sortpubdate?.match(/^(\d{4})/) ?? article.pubdate?.match(/^(\d{4})/)
-  const year = yearMatch ? parseInt(yearMatch[1], 10) : undefined
-
-  return {
-    id: `pmid-${cleaned}`,
-    type: 'article-journal',
-    title: article.title,
-    author: authors,
-    'container-title': article.fulljournalname || article.source,
-    volume: article.volume || undefined,
-    issue: article.issue || undefined,
-    page: article.pages || undefined,
-    DOI: extractIdFromArticle(article, 'doi'),
-    PMID: cleaned,
-    PMCID: extractIdFromArticle(article, 'pmc'),
-    issued: year ? { 'date-parts': [[year]] } : undefined,
-    _sourceFormat: 'pmid',
-    _parseConfidence: 1.0
+/** Batch-resolve multiple PMIDs in a single `esummary.fcgi` roundtrip (respects NCBI 3 req/s cap). */
+export async function resolvePmidsBatch(pmids: string[]): Promise<CslItem[]> {
+  const cleaned = Array.from(
+    new Set(
+      pmids
+        .map((p) => p.replace(/^pmid:?\s*/i, '').replace(/\D/g, ''))
+        .filter((p) => /^\d+$/.test(p))
+    )
+  )
+  if (cleaned.length === 0) return []
+  if (cleaned.length === 1) {
+    const single = await resolvePmid(cleaned[0]!)
+    return single ? [single] : []
   }
+
+  const data = await fetchJsonOrNull<{ result: Record<string, PubMedArticle> }>(
+    `${EUTILS_BASE}/esummary.fcgi?db=pubmed&id=${cleaned.join(',')}&retmode=json`
+  )
+  if (!data?.result) return []
+
+  const items: CslItem[] = []
+  for (const id of cleaned) {
+    const article = data.result[id]
+    const csl = article ? articleToCsl(article, id) : null
+    if (csl) items.push(csl)
+  }
+  return items
 }
 
 /** Look up a PubMed record by DOI when Crossref/OpenAlex miss (common for biomedical articles). */
@@ -114,18 +172,26 @@ export async function resolvePmcid(pmcid: string): Promise<CslItem | null> {
   return pmid ? resolvePmid(pmid) : null
 }
 
-export async function searchPubMed(item: CslItem, limit = 5): Promise<CslItem[]> {
-  const term = buildPubMedSearchTerm(item)
-  if (!term) return []
-
+async function runEsearch(term: string, limit: number): Promise<string[]> {
   const params = new URLSearchParams({ db: 'pubmed', term, retmax: String(limit), retmode: 'json' })
   const data = await fetchJsonOrNull<PubMedSearchResponse>(`${EUTILS_BASE}/esearch.fcgi?${params.toString()}`)
-  const resolved: CslItem[] = []
-  for (const pmid of data?.esearchresult?.idlist ?? []) {
-    const entry = await resolvePmid(pmid)
-    if (entry) resolved.push(entry)
+  return data?.esearchresult?.idlist ?? []
+}
+
+export async function searchPubMed(item: CslItem, limit = 5): Promise<CslItem[]> {
+  const exactTerm = buildPubMedSearchTerm(item, true, true)
+  if (!exactTerm) return []
+
+  let idlist = await runEsearch(exactTerm, limit)
+  // Fallback: unquoted top title tokens without `[DP]` when exact quotes miss (subtitles, punctuation, ±1y ePub skew).
+  if (idlist.length === 0) {
+    const looseTerm = buildPubMedSearchTerm(item, false, false)
+    if (looseTerm && looseTerm !== exactTerm) {
+      idlist = await runEsearch(looseTerm, limit)
+    }
   }
-  return resolved
+  if (idlist.length === 0) return []
+  return resolvePmidsBatch(idlist)
 }
 
 export async function findDoiByTitle(item: CslItem): Promise<CslItem | null> {
@@ -141,7 +207,7 @@ export async function findDoiByTitle(item: CslItem): Promise<CslItem | null> {
     const candidateYear = issuedYear(candidate)
     if (localYear && candidateYear && Math.abs(localYear - candidateYear) > 1) continue
 
-    const score = diceSimilarity(item.title, candidate.title)
+    const score = hybridTitleSimilarity(item.title, candidate.title)
     if (score > bestScore && score >= 0.8) {
       bestScore = score
       bestMatch = candidate

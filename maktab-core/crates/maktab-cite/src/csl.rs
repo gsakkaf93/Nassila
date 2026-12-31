@@ -35,14 +35,51 @@ fn non_author_chunk_cue_re() -> &'static Regex {
 fn doi_re() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     RE.get_or_init(|| {
-        Regex::new(r"(?i)(?:https?://(?:dx\.)?doi\.org/|doi:\s*|\b)(10\.\d{4,9}/[^\s,;)\]]+)")
+        Regex::new(r#"(?i)(?:https?://(?:dx\.)?doi\.org/|doi:\s*|\b)(10\.\d{4,9}/[^\s<>,;\]"'،؛]+)"#)
             .expect("valid regex")
     })
 }
 
 fn url_re() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
-    RE.get_or_init(|| Regex::new(r"(?i)https?://[^\s<>)\]'،]+").expect("valid regex"))
+    RE.get_or_init(|| Regex::new(r#"(?i)https?://[^\s<>\]"'،؛]+"#).expect("valid regex"))
+}
+
+fn year_range_re() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| {
+        Regex::new(r"(1[2-9]\d{2}|20\d{2})\s*[-–—]\s*(1[2-9]\d{2}|20\d{2})").expect("valid regex")
+    })
+}
+
+fn non_pub_year_prefix_re() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| {
+        Regex::new(
+            r"(?iu)(?:to|through|until|between|into|by|from|forecast(?:s|ed|ing)?\s+to|vision|agenda|plan|إلى|الى|حتى|رؤية|خطة)\s+$",
+        )
+        .expect("valid regex")
+    })
+}
+
+fn pub_year_vancouver_suffix_re() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| {
+        Regex::new(
+            r"(?i)^\s*(?:(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?(?:\s+\d{1,2})?\s*)?;",
+        )
+        .expect("valid regex")
+    })
+}
+
+fn pub_year_punct_suffix_re() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| {
+        Regex::new(
+            r"(?i)^\s*(?:(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?(?:\s+\d{1,2})?\s*)?[;.,]",
+        )
+        .expect("valid regex")
+    })
 }
 
 fn paren_hijri_year_re() -> &'static Regex {
@@ -386,7 +423,73 @@ fn strip_leading_marker(s: &str) -> &str {
 }
 
 fn trim_trailing_punct(s: &str) -> &str {
-    s.trim_end_matches(['.', ',', '،', ';', '؛', ')', ']'])
+    let mut cur = s;
+    loop {
+        let next = cur.trim_end_matches(['.', ',', '،', ';', '؛', ']']);
+        if let Some(without_paren) = next.strip_suffix(')') {
+            let opens = without_paren.bytes().filter(|&b| b == b'(').count();
+            let closes = without_paren.bytes().filter(|&b| b == b')').count();
+            if closes >= opens {
+                cur = without_paren;
+                continue;
+            }
+        }
+        return next;
+    }
+}
+
+fn pick_best_bare_year(no_urls: &str, re: &Regex, max_plausible_year: u32) -> Option<String> {
+    let range_spans: Vec<(usize, usize)> = year_range_re()
+        .find_iter(no_urls)
+        .map(|m| (m.start(), m.end()))
+        .collect();
+    let all: Vec<(usize, usize, String)> = re
+        .captures_iter(no_urls)
+        .map(|caps| {
+            let m = caps.get(1).expect("capture group 1 exists");
+            (m.start(), m.end(), m.as_str().to_owned())
+        })
+        .collect();
+    if all.is_empty() {
+        return None;
+    }
+
+    let non_range: Vec<(usize, usize, String)> = all
+        .iter()
+        .filter(|(s, e, _)| !range_spans.iter().any(|&(rs, re)| *s >= rs && *e <= re))
+        .cloned()
+        .collect();
+    let candidates = if non_range.is_empty() {
+        all
+    } else {
+        non_range
+    };
+
+    if candidates.len() == 1 {
+        return Some(candidates[0].2.clone());
+    }
+
+    candidates
+        .into_iter()
+        .max_by_key(|(start, end, year_str)| {
+            let year = year_str.parse::<u32>().unwrap_or(0);
+            let before = &no_urls[..*start];
+            let after = &no_urls[*end..];
+            let mut score: i32 = 0;
+            if pub_year_vancouver_suffix_re().is_match(after) {
+                score += 4;
+            } else if pub_year_punct_suffix_re().is_match(after) {
+                score += 1;
+            }
+            if non_pub_year_prefix_re().is_match(before) {
+                score -= 3;
+            }
+            if year > max_plausible_year {
+                score -= 4;
+            }
+            (score, *start)
+        })
+        .map(|(_, _, y)| y)
 }
 
 fn extract_year(
@@ -419,16 +522,16 @@ fn extract_year(
         return (None, false, Some(span));
     }
     // Bare Hijri year `1445هـ`
-    if let Some(caps) = bare_hijri_year_re().captures(no_urls) {
-        return (Some(caps[1].to_owned()), true, None);
+    if let Some(y) = pick_best_bare_year(no_urls, bare_hijri_year_re(), 1499) {
+        return (Some(y), true, None);
     }
     // Bare Gregorian year with `م` suffix `1998م`
-    if let Some(caps) = gregorian_m_year_re().captures(no_urls) {
-        return (Some(caps[1].to_owned()), false, None);
+    if let Some(y) = pick_best_bare_year(no_urls, gregorian_m_year_re(), 2029) {
+        return (Some(y), false, None);
     }
-    // Bare Gregorian year `1979`, `2024`
-    if let Some(caps) = bare_gregorian_year_re().captures(no_urls) {
-        return (Some(caps[1].to_owned()), false, None);
+    // Bare Gregorian year `1979`, `2024` (skipping title year ranges like `1990–2021` & forecasts like `2050`)
+    if let Some(y) = pick_best_bare_year(no_urls, bare_gregorian_year_re(), 2029) {
+        return (Some(y), false, None);
     }
     (None, false, None)
 }

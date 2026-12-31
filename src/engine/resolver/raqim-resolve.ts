@@ -187,8 +187,8 @@ function detectLookup(key: string, explicit?: RaqimLookupKind): { kind: RaqimLoo
   const value = key.trim().slice(0, MAX_QUERY_LENGTH)
   if (explicit) return { kind: explicit, value }
   const doi = value.match(/(?:doi\.org\/|doi:\s*)?(10\.\d{4,9}\/[^\s?#]+)/i)?.[1]
-  if (doi) return { kind: 'doi', value: doi.replace(/[.,;)]+$/, '') }
-  const pmcid = value.match(/(?:PMC(?:ID)?[:/\s-]*)(\d+)/i)?.[1]
+  if (doi) return { kind: 'doi', value: cleanDoi(doi) }
+  const pmcid = value.match(/\b(?:PMC(?:ID)?[:/\s-]*(?:PMC)?)(\d+)\b/i)?.[1]
   if (pmcid) return { kind: 'pmcid', value: `PMC${pmcid}` }
   const pubmed = value.match(/pubmed\.ncbi\.nlm\.nih\.gov\/(\d+)/i)?.[1]
   if (pubmed) return { kind: 'pmid', value: pubmed }
@@ -287,7 +287,7 @@ async function resolveHostUrl(rawUrl: string): Promise<RawCandidate[]> {
   }
 
   const doi = rawUrl.match(/10\.\d{4,9}\/[^\s?#]+/i)?.[0]
-  if (doi) return exactRegistryCandidates('doi', doi)
+  if (doi) return exactRegistryCandidates('doi', cleanDoi(doi))
   const pubmed = rawUrl.match(/pubmed\.ncbi\.nlm\.nih\.gov\/(\d+)/i)?.[1]
   if (pubmed) return exactRegistryCandidates('pmid', pubmed)
   const pmcid = rawUrl.match(/(?:pmc\.ncbi\.nlm\.nih\.gov\/articles\/)?PMC(\d+)/i)?.[1]

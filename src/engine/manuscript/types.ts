@@ -1,5 +1,7 @@
 import type { CslItem, NetworkStatus } from '../types'
 import type { ShahidEvidence } from '../shahid/types'
+import type { FetchDiagnostic } from '../network/http'
+import type { PreprintUpgradeSuggestion, RetractionSignal } from '../tasnif'
 
 export type AuthenticityLayer = 'registry' | 'metadata' | 'passage'
 
@@ -136,6 +138,12 @@ export interface CitationFinding {
    */
   shahidEvidence?: ShahidEvidence[]
   greyTags: GreyTag[]
+  /** Tasnif retraction / expression-of-concern / correction signal (additive). */
+  retraction?: RetractionSignal
+  /** Tasnif preprint-to-published-version upgrade suggestion (additive; always requires confirmation). */
+  preprintUpgrade?: PreprintUpgradeSuggestion
+  /** Structured upstream fetch diagnostics when rate-limited/timed-out/blocked (additive). */
+  fetchDiagnostics?: FetchDiagnostic[]
   ambiguity?: AmbiguityInfo
   /** Institutional library proxy URL when a configured prefix hit an SSO gate or paywall. */
   proxyAccessUrl?: string

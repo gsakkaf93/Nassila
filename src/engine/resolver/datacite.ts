@@ -1,11 +1,17 @@
 import type { CslItem, CslItemType, CslName } from '../types'
-import { fetchJsonOrNull } from '../network/http'
-import { slugId } from '../shared/text'
+import { fetchJsonDetailed, type FetchDiagnostic } from '../network/http'
+import { cleanDoi, slugId, stripHtml } from '../shared/text'
 
 const DATACITE_API = 'https://api.datacite.org/dois'
 const HEADERS = { Accept: 'application/json' }
 
-interface DataCiteAttributes {
+export interface DataCiteRelatedIdentifier {
+  relationType?: string
+  relatedIdentifier?: string
+  relatedIdentifierType?: string
+}
+
+export interface DataCiteAttributes {
   doi: string
   titles?: { title: string }[]
   creators?: { name?: string; givenName?: string; familyName?: string; nameType?: string }[]
@@ -16,6 +22,7 @@ interface DataCiteAttributes {
   url?: string
   version?: string
   container?: { title?: string; volume?: string; issue?: string; firstPage?: string; lastPage?: string }
+  relatedIdentifiers?: DataCiteRelatedIdentifier[]
 }
 
 const DATACITE_TYPES: Record<string, CslItemType> = {
@@ -67,17 +74,19 @@ function attrToCsl(attr: DataCiteAttributes, idDoi: string, full: boolean): CslI
     : (DATACITE_TYPES[attr.types?.resourceTypeGeneral ?? ''] ?? 'document')
   const c = full ? attr.container : undefined
   const page = c?.firstPage ? (c.lastPage ? `${c.firstPage}-${c.lastPage}` : c.firstPage) : undefined
+  const doi = cleanDoi(attr.doi || idDoi)
+  const rawTitle = attr.titles?.[0]?.title
 
   return {
-    id: slugId('datacite', idDoi),
+    id: slugId('datacite', doi || idDoi),
     type,
-    title: attr.titles?.[0]?.title,
+    title: rawTitle ? stripHtml(rawTitle) : undefined,
     author: mapCreators(attr.creators),
-    DOI: attr.doi,
+    DOI: doi || attr.doi,
     URL: attr.url,
     publisher,
     version: attr.version,
-    ...(full ? { abstract: attr.descriptions?.[0]?.description } : {}),
+    ...(full && attr.descriptions?.[0]?.description ? { abstract: stripHtml(attr.descriptions[0].description) } : {}),
     'container-title': c?.title,
     volume: c?.volume,
     issue: c?.issue,
@@ -90,22 +99,43 @@ function attrToCsl(attr: DataCiteAttributes, idDoi: string, full: boolean): CslI
 }
 
 export function isDataCiteDoi(doi: string): boolean {
-  return DATACITE_PREFIXES.some((p) => doi.startsWith(p))
+  const cleaned = cleanDoi(doi)
+  return DATACITE_PREFIXES.some((p) => cleaned.startsWith(p))
+}
+
+export async function resolveDataCiteDoiWithSignals(
+  doi: string
+): Promise<{
+  item: CslItem | null
+  relatedIdentifiers?: DataCiteRelatedIdentifier[]
+  diagnostic?: FetchDiagnostic
+}> {
+  const cleaned = cleanDoi(doi)
+  if (!cleaned) return { item: null }
+  const res = await fetchJsonDetailed<{ data: { attributes: DataCiteAttributes } }>(
+    `${DATACITE_API}/${encodeURIComponent(cleaned)}`,
+    { headers: HEADERS }
+  )
+  if (!res.ok) return { item: null, diagnostic: res.error }
+  const attr = res.data?.data?.attributes
+  if (!attr) return { item: null }
+  return {
+    item: attrToCsl(attr, cleaned, true),
+    relatedIdentifiers: attr.relatedIdentifiers
+  }
 }
 
 export async function resolveDataCiteDoi(doi: string): Promise<CslItem | null> {
-  const data = await fetchJsonOrNull<{ data: { attributes: DataCiteAttributes } }>(
-    `${DATACITE_API}/${encodeURIComponent(doi)}`,
-    { headers: HEADERS }
-  )
-  return data?.data?.attributes ? attrToCsl(data.data.attributes, doi, true) : null
+  const res = await resolveDataCiteDoiWithSignals(doi)
+  return res.item
 }
 
 export async function searchDataCite(query: string, resourceType?: string, rows = 5): Promise<CslItem[]> {
   const filter = resourceType ? `&resource-type-id=${encodeURIComponent(resourceType)}` : ''
-  const data = await fetchJsonOrNull<{ data: { attributes: DataCiteAttributes }[] }>(
+  const res = await fetchJsonDetailed<{ data: { attributes: DataCiteAttributes }[] }>(
     `${DATACITE_API}?query=${encodeURIComponent(query)}&page[size]=${rows}${filter}`,
     { headers: HEADERS }
   )
-  return (data?.data ?? []).map((entry) => attrToCsl(entry.attributes, entry.attributes.doi, false))
+  if (!res.ok) return []
+  return (res.data?.data ?? []).map((entry) => attrToCsl(entry.attributes, entry.attributes.doi, false))
 }

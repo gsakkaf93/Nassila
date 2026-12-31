@@ -6,7 +6,7 @@
 //! 3. Per-chapter reference sections (`References — Chapter N`)
 //! 4. Native Word footnotes/endnotes (`doc.footnotes` / `doc.endnotes`)
 
-use std::collections::HashSet;
+use std::collections::{HashSet, VecDeque};
 use std::sync::OnceLock;
 
 use maktab_ir::{
@@ -118,7 +118,66 @@ fn multiline_entry_start_re() -> &'static Regex {
 
 fn bare_url_re() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
-    RE.get_or_init(|| Regex::new(r"(?i)^https?://\S+$").expect("valid regex"))
+    RE.get_or_init(|| {
+        Regex::new(
+            r"(?i)^(?:\[(?:https?://[^\]]*|\s*)\]\(https?://[^)\s]+\)|https?://\S+)(?:\s*\((?:accessed|retrieved|cited)[^)]*\))?\.?\s*$",
+        )
+        .expect("valid regex")
+    })
+}
+
+fn concat_ref_boundary_re() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| {
+        Regex::new(
+            r"(?:(?:19|20)\d{2}[a-z]?|\d{1,5}\s*[-–—]\s*\d{1,5}|\)\s*)\.\s+([A-Z][A-Za-z'’\-]+(?:\s+[A-Z][A-Za-z'’\-]+){0,2}\s+[A-Z]{1,3}[,.])",
+        )
+        .expect("valid regex")
+    })
+}
+
+fn split_concatenated_entries<'a>(line: &'a str, max_expected: usize) -> Vec<&'a str> {
+    if max_expected < 2 || line.len() < 200 {
+        return vec![line];
+    }
+    let mut split_points: Vec<usize> = Vec::new();
+    for caps in concat_ref_boundary_re().captures_iter(line) {
+        let m = caps.get(1).expect("capture group 1 exists");
+        let start_token = m.as_str().split_whitespace().next().unwrap_or("");
+        if matches!(
+            start_token,
+            "The" | "A" | "An" | "In" | "Proc" | "Int" | "Nat" | "J"
+        ) {
+            continue;
+        }
+        split_points.push(m.start());
+    }
+    if split_points.is_empty() {
+        return vec![line];
+    }
+    let mut parts: Vec<&'a str> = Vec::with_capacity(split_points.len() + 1);
+    let mut cursor = 0usize;
+    for sp in split_points {
+        let seg = line[cursor..sp].trim();
+        if !seg.is_empty() {
+            parts.push(seg);
+        }
+        cursor = sp;
+    }
+    let tail = line[cursor..].trim();
+    if !tail.is_empty() {
+        parts.push(tail);
+    }
+    if parts.len() >= 2
+        && parts.len() <= max_expected
+        && parts
+            .iter()
+            .all(|p| p.chars().count() >= 25 && entry_has_bib_signal(p, None))
+    {
+        parts
+    } else {
+        vec![line]
+    }
 }
 
 fn year_like_re() -> &'static Regex {
@@ -640,7 +699,7 @@ pub fn segment_document(doc: &mut DocumentIr) {
             let mut newly_claimed: Vec<(usize, SemanticRole)> = vec![(i, prev_header_role)];
             let mut entries: Vec<RawEntry> = Vec::new();
             let mut prev_num: Option<u32> = None;
-            let mut pending_num: Option<u32> = None;
+            let mut pending_nums: VecDeque<u32> = VecDeque::new();
             let mut swallowed_non_ref_headings: usize = 0;
             let mut j = i + 1;
 
@@ -735,29 +794,34 @@ pub fn segment_document(doc: &mut DocumentIr) {
                 let lines = split_block_entry_lines(txt);
                 for line in lines {
                     if let Some(bare_n) = parse_bare_entry_marker(&fold_digits(line)) {
-                        pending_num = Some(bare_n);
+                        pending_nums.push_back(bare_n);
                         continue;
                     }
-                    let (mut explicit_num, cleaned) =
-                        extract_entry_number_and_text(&doc.blocks[j], line);
-                    if cleaned.is_empty() {
-                        continue;
+                    let expanded = if pending_nums.len() >= 2 {
+                        split_concatenated_entries(line, pending_nums.len())
+                    } else {
+                        vec![line]
+                    };
+                    for part in expanded {
+                        let (mut explicit_num, cleaned) =
+                            extract_entry_number_and_text(&doc.blocks[j], part);
+                        if cleaned.is_empty() {
+                            continue;
+                        }
+                        if explicit_num.is_none() {
+                            explicit_num = pending_nums.pop_front();
+                        } else {
+                            pending_nums.clear();
+                        }
+                        if let Some(n) = explicit_num {
+                            prev_num = Some(n);
+                        }
+                        entries.push(RawEntry {
+                            explicit_num,
+                            raw: cleaned,
+                            block_id,
+                        });
                     }
-                    if explicit_num.is_none()
-                        && let Some(pn) = pending_num.take()
-                    {
-                        explicit_num = Some(pn);
-                    } else if explicit_num.is_some() {
-                        pending_num = None;
-                    }
-                    if let Some(n) = explicit_num {
-                        prev_num = Some(n);
-                    }
-                    entries.push(RawEntry {
-                        explicit_num,
-                        raw: cleaned,
-                        block_id,
-                    });
                 }
                 newly_claimed.push((j, doc.blocks[j].role));
                 doc.blocks[j].role = SemanticRole::ReferenceEntry;

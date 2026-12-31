@@ -1,4 +1,28 @@
 import type { AuditReport, CitationFinding, ClaimGroundingRow, ClaimSupportVerdict, L3Coverage } from './types'
+import {
+  computeCitationAge,
+  computeSelfCitationAndConcentration,
+  detectPreprint,
+  type CitationAgeReport,
+  type DisciplineProfile,
+  type SelfCitationAndConcentrationReport
+} from '../tasnif'
+
+export interface SharhLiteOptions {
+  disciplineProfile?: DisciplineProfile
+  manuscriptAuthors?: string[]
+}
+
+export interface TasnifAuditSummary {
+  citationAge: CitationAgeReport
+  selfCitation: SelfCitationAndConcentrationReport
+  retractedCount: number
+  withdrawnCount: number
+  expressionOfConcernCount: number
+  correctionCount: number
+  preprintCount: number
+  preprintUpgradeCount: number
+}
 
 export interface FindingClaimBreakdown {
   bibKey: string
@@ -30,6 +54,8 @@ export interface SharhLiteSummary {
   sourceCoverageLimitations: string[]
   /** Present only when bibliography dedupe actually did work (#19). */
   bibliographyDedupe?: { mergedPairs: number; ambiguousCount: number }
+  /** Tasnif Risk deterministic aggregate (citation age, self-citation/concentration, retractions, preprint upgrades). */
+  tasnifSummary?: TasnifAuditSummary
   nextActions: string[]
 }
 
@@ -108,8 +134,65 @@ function buildCoverageBreakdown(findings: CitationFinding[]): Record<L3Coverage,
   return breakdown
 }
 
+function buildTasnifSummary(
+  findings: CitationFinding[],
+  options?: SharhLiteOptions
+): TasnifAuditSummary | undefined {
+  if (findings.length === 0) return undefined
+  const items = findings
+    .map((f) => f.resolvedItem)
+    .filter((item): item is NonNullable<CitationFinding['resolvedItem']> => Boolean(item))
+
+  let retractedCount = 0
+  let withdrawnCount = 0
+  let expressionOfConcernCount = 0
+  let correctionCount = 0
+  let preprintCount = 0
+  let preprintUpgradeCount = 0
+
+  for (const f of findings) {
+    switch (f.retraction?.status) {
+      case 'retracted':
+        retractedCount += 1
+        break
+      case 'withdrawn':
+        withdrawnCount += 1
+        break
+      case 'expression_of_concern':
+        expressionOfConcernCount += 1
+        break
+      case 'correction':
+        correctionCount += 1
+        break
+      default:
+        break
+    }
+    const isPreprint =
+      (f.greyTags ?? []).includes('preprint') ||
+      Boolean(f.preprintUpgrade) ||
+      Boolean(f.resolvedItem && detectPreprint(f.resolvedItem).isPreprint)
+    if (isPreprint) preprintCount += 1
+    if (f.preprintUpgrade) preprintUpgradeCount += 1
+  }
+
+  return {
+    citationAge: computeCitationAge(items, {
+      ...(options?.disciplineProfile ? { profile: options.disciplineProfile } : {})
+    }),
+    selfCitation: computeSelfCitationAndConcentration(items, {
+      ...(options?.manuscriptAuthors ? { manuscriptAuthors: options.manuscriptAuthors } : {})
+    }),
+    retractedCount,
+    withdrawnCount,
+    expressionOfConcernCount,
+    correctionCount,
+    preprintCount,
+    preprintUpgradeCount
+  }
+}
+
 /** Deterministic Sharh-lite summary — no LLM. */
-export function buildSharhLiteSummary(report: AuditReport): SharhLiteSummary {
+export function buildSharhLiteSummary(report: AuditReport, options?: SharhLiteOptions): SharhLiteSummary {
   const findings = report.findings
   const unresolvedIdentities = findings.filter(
     (f) => f.layers.registry.status === 'fail' || f.layers.metadata.status === 'fail'
@@ -125,7 +208,12 @@ export function buildSharhLiteSummary(report: AuditReport): SharhLiteSummary {
     sourceCoverageLimitations.push(`${unavailable} reference(s) had no source text`)
   }
 
+  const tasnifSummary = buildTasnifSummary(findings, options)
+
   const nextActions: string[] = []
+  if ((tasnifSummary?.retractedCount ?? 0) > 0 || (tasnifSummary?.withdrawnCount ?? 0) > 0) {
+    nextActions.push('Review retracted or withdrawn references before submission')
+  }
   if (unmapped > 0) nextActions.push('Map unmatched in-text citations to bibliography entries')
   if (unresolvedIdentities > 0) nextActions.push('Resolve registry identity conflicts in Bibliography')
   const invalidQuotes = countInvalidQuotes(findings)
@@ -154,6 +242,7 @@ export function buildSharhLiteSummary(report: AuditReport): SharhLiteSummary {
     claimBreakdownByFinding,
     sourceCoverageLimitations,
     ...(report.bibliographyDedupe ? { bibliographyDedupe: report.bibliographyDedupe } : {}),
+    ...(tasnifSummary ? { tasnifSummary } : {}),
     nextActions
   }
 }
@@ -214,6 +303,12 @@ export function evaluateSubmissionPreflight(report: AuditReport | null): Preflig
   if (unavailable > 0) {
     warnings.push(`${unavailable} reference(s) had no source text for grounding`)
   }
+  const retracted = report.findings.filter(
+    (f) => f.retraction?.status === 'retracted' || f.retraction?.status === 'withdrawn'
+  ).length
+  if (retracted > 0) {
+    warnings.push(`${retracted} reference(s) are flagged as retracted or withdrawn`)
+  }
   return { ok: blockers.length === 0, blockers, warnings, mappingCoverage }
 }
 
@@ -236,9 +331,10 @@ export interface QualityLedgerEntry {
 export function buildQualityLedgerEntry(
   report: AuditReport,
   appVersion: string,
-  auditDurationMs?: number
+  auditDurationMs?: number,
+  options?: SharhLiteOptions
 ): QualityLedgerEntry {
-  const summary = buildSharhLiteSummary(report)
+  const summary = buildSharhLiteSummary(report, options)
   const failureCategories: string[] = []
   if (summary.contradicted > 0) failureCategories.push('contradicted_claims')
   if (summary.invalidQuotes > 0) failureCategories.push('invalid_quotes')
@@ -291,11 +387,12 @@ export interface SubmissionIntegrityBundle {
 export function buildSubmissionIntegrityBundle(
   report: AuditReport,
   appVersion: string,
-  auditDurationMs?: number
+  auditDurationMs?: number,
+  options?: SharhLiteOptions
 ): SubmissionIntegrityBundle {
   const preflight = evaluateSubmissionPreflight(report)
-  const summary = buildSharhLiteSummary(report)
-  const diagnostic = buildQualityLedgerEntry(report, appVersion, auditDurationMs)
+  const summary = buildSharhLiteSummary(report, options)
+  const diagnostic = buildQualityLedgerEntry(report, appVersion, auditDurationMs, options)
   return {
     exportedAt: new Date().toISOString(),
     appVersion,

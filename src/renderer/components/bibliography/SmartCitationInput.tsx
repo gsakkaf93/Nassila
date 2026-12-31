@@ -1,8 +1,7 @@
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { LuChevronDown, LuChevronUp, LuPlus, LuUpload } from 'react-icons/lu'
+import { LuChevronDown, LuChevronUp, LuPlus } from 'react-icons/lu'
 import { classifySmartInput, splitSmartIdentifiers } from '../../../engine/parser/smart-input'
-import { useAppCommands } from '../../hooks/use-app-commands'
 import { useCitationEngine } from '../../hooks/use-citation-engine'
 import { useCitationStore } from '../../stores/citation-store'
 import { useShellStore } from '../../stores/shell-store'
@@ -34,7 +33,6 @@ export default function SmartCitationInput({ onImportFiles }: SmartCitationInput
   const setRawInput = useShellStore((s) => s.setRawInput)
   const bibliographyImportStatus = useShellStore((s) => s.bibliographyImportStatus)
   const setBibliographyImportStatus = useShellStore((s) => s.setBibliographyImportStatus)
-  const { importReferences } = useAppCommands()
   const { processRawInput, resolveId, batchResolveIds } = useCitationEngine()
 
   const [bulkOpen, setBulkOpen] = useState(false)
@@ -149,15 +147,6 @@ export default function SmartCitationInput({ onImportFiles }: SmartCitationInput
                 <Button
                   type="button"
                   size="sm"
-                  variant="outline"
-                  onClick={() => void importReferences()}
-                >
-                  <Icon icon={LuUpload} size={14} className="me-1.5" />
-                  {t('toolbar.import')}
-                </Button>
-                <Button
-                  type="button"
-                  size="sm"
                   disabled={!rawInput.trim() || busy}
                   onClick={() => void handleSubmit()}
                 >
@@ -232,15 +221,6 @@ export default function SmartCitationInput({ onImportFiles }: SmartCitationInput
         >
           <Icon icon={bulkOpen ? LuChevronUp : LuChevronDown} size={14} className="me-1" />
           {t('bibliographyStudio.bulkPaste')}
-        </Button>
-        <Button
-          type="button"
-          size="sm"
-          variant="ghost"
-          onClick={() => void importReferences()}
-        >
-          <Icon icon={LuUpload} size={14} className="me-1" />
-          {t('toolbar.import')}
         </Button>
       </div>
 
